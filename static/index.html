@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Acquisition Layer Test</title>
+<style>
+  body { font-family: -apple-system, Roboto, sans-serif; background:#111; color:#eee; margin:0; padding:20px; }
+  h1 { font-size: 1.2rem; }
+  #indicator {
+    width: 100%; padding: 30px 0; text-align:center; border-radius: 12px;
+    font-size: 1.4rem; font-weight: bold; margin: 16px 0; transition: background 0.15s;
+    background:#333;
+  }
+  #indicator.speech { background:#2e7d32; }
+  #indicator.silence { background:#444; }
+  button {
+    width: 100%; padding: 16px; font-size: 1.1rem; border-radius: 10px; border:none;
+    margin-bottom: 10px; font-weight:bold;
+  }
+  #startBtn { background:#1565c0; color:white; }
+  #stopBtn { background:#c62828; color:white; }
+  #log { background:#1a1a1a; border-radius:8px; padding:10px; height:220px; overflow-y:auto; font-size:0.85rem; }
+  .row { display:flex; justify-content:space-between; margin: 4px 0; }
+  #stats { display:flex; gap:10px; margin-bottom:10px; }
+  .stat { flex:1; background:#1a1a1a; border-radius:8px; padding:10px; text-align:center; }
+  .stat b { display:block; font-size:1.3rem; }
+</style>
+</head>
+<body>
+  <h1>🎙 Audio Acquisition Layer Test</h1>
+  <div id="indicator">Not started</div>
+
+  <div id="stats">
+    <div class="stat"><b id="speechMs">0</b>ms speech</div>
+    <div class="stat"><b id="utterCount">0</b>clips saved</div>
+    <div class="stat"><b id="nativeSr">-</b>native SR</div>
+  </div>
+
+  <div style="margin-bottom:14px;">
+    <div style="font-size:0.8rem; color:#aaa; margin-bottom:4px;">Mic input level (should move when you speak)</div>
+    <div style="background:#1a1a1a; border-radius:6px; height:18px; overflow:hidden;">
+      <div id="levelBar" style="background:#43a047; height:100%; width:0%; transition: width 0.08s;"></div>
+    </div>
+  </div>
+
+  <button id="startBtn">Start Recording</button>
+  <button id="stopBtn" disabled>Stop &amp; Save Session Plot</button>
+
+  <div id="log"></div>
+
+<script>
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const indicator = document.getElementById('indicator');
+const logEl = document.getElementById('log');
+const speechMsEl = document.getElementById('speechMs');
+const utterCountEl = document.getElementById('utterCount');
+const nativeSrEl = document.getElementById('nativeSr');
+
+let ws, audioCtx, processorNode, sourceNode, stream;
+let totalSpeechMs = 0;
+let utterCount = 0;
+
+function log(msg) {
+  const line = document.createElement('div');
+  line.className = 'row';
+  line.textContent = msg;
+  logEl.prepend(line);
+}
+
+startBtn.onclick = async () => {
+  startBtn.disabled = true;
+
+  // Basic environment checks first, with visible errors instead of silent failure.
+  if (!window.isSecureContext) {
+    log('ERROR: page is not a secure context (must be https://, not http://). Microphone access is blocked.');
+    startBtn.disabled = false;
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    log('ERROR: getUserMedia is unavailable in this browser/context.');
+    startBtn.disabled = false;
+    return;
+  }
+
+  // 1. Get microphone access FIRST, directly inside the click handler.
+  //    This must happen synchronously with the user gesture — iOS Safari in
+  //    particular will silently deny getUserMedia if it's requested from an
+  //    async callback (like a websocket "open" event) instead of the tap itself.
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1
+      }
+    });
+  } catch (err) {
+    log(`ERROR getting microphone: ${err.name} — ${err.message}`);
+    if (err.name === 'NotAllowedError') {
+      log('Mic permission was denied or blocked. Check Settings > Safari/Chrome > this site > Microphone.');
+    } else if (err.name === 'NotFoundError') {
+      log('No microphone found on this device.');
+    }
+    startBtn.disabled = false;
+    return;
+  }
+
+  // 2. Now connect the websocket (wss because the page itself is served over https)
+  const wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${wsProto}://${location.host}/ws`);
+  ws.binaryType = 'arraybuffer';
+
+  ws.onerror = () => {
+    log('ERROR: WebSocket connection failed. Did you accept the self-signed certificate warning by visiting this https:// page directly first?');
+    startBtn.disabled = false;
+  };
+
+  ws.onopen = async () => {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    nativeSrEl.textContent = audioCtx.sampleRate;
+
+    // tell server the native sample rate so it can resample to 16kHz
+    ws.send(JSON.stringify({ type: 'config', sampleRate: audioCtx.sampleRate }));
+
+    sourceNode = audioCtx.createMediaStreamSource(stream);
+    // ScriptProcessorNode: simple + universally supported for this test rig
+    processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
+
+    processorNode.onaudioprocess = (e) => {
+      const input = e.inputBuffer.getChannelData(0); // Float32Array, range [-1,1]
+      const int16 = new Int16Array(input.length);
+      for (let i = 0; i < input.length; i++) {
+        let s = Math.max(-1, Math.min(1, input[i]));
+        int16[i] = s < 0 ? s * 32768 : s * 32767;
+      }
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(int16.buffer);
+      }
+    };
+
+    sourceNode.connect(processorNode);
+    // Some browsers require the ScriptProcessorNode to be connected to the destination
+    // to keep pulling audio, but connecting it directly causes audible mic->speaker
+    // feedback (especially on phones without headphones), which corrupts what gets
+    // recorded. Routing through a zero-gain node keeps the graph "alive" silently.
+    const muteNode = audioCtx.createGain();
+    muteNode.gain.value = 0;
+    processorNode.connect(muteNode);
+    muteNode.connect(audioCtx.destination);
+
+    stopBtn.disabled = false;
+    log('Recording started — speak into the phone.');
+  };
+
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.type === 'level') {
+      // rms is in [0,1] range roughly; scale up for visibility since normal speech is quiet in this units
+      const pct = Math.min(100, msg.rms * 400);
+      document.getElementById('levelBar').style.width = pct + '%';
+    } else if (msg.type === 'vad') {
+      indicator.textContent = msg.label ? 'SPEECH' : 'silence';
+      indicator.className = msg.label ? 'speech' : 'silence';
+      if (msg.label) {
+        totalSpeechMs += 30;
+        speechMsEl.textContent = totalSpeechMs;
+      }
+    } else if (msg.type === 'utterance_saved') {
+      utterCount += 1;
+      utterCountEl.textContent = utterCount;
+      const lufsTxt = (msg.measured_lufs === null || msg.measured_lufs === undefined)
+        ? 'RMS fallback (utterance < 400ms)'
+        : `${msg.measured_lufs.toFixed(1)} LUFS${msg.used_bs1770_gating ? '' : ' (fallback)'}`;
+      log(`Saved ${msg.filename} (${msg.duration_ms} ms) — P2: ${lufsTxt}, `
+        + `speech_prob=${msg.rnnoise_mean_speech_prob?.toFixed(2)}, `
+        + `preproc=${msg.p2_latency_ms}ms`);
+    } else if (msg.type === 'info') {
+      log(msg.message);
+    } else if (msg.type === 'plot_saved') {
+      log(`Session plot saved on laptop: captured_utterances/${msg.filename}`);
+    } else if (msg.type === 'session_summary') {
+      log(`Session ended — ${msg.utterances} clip(s), ${msg.total_speech_ms} ms total speech`);
+    }
+  };
+};
+
+stopBtn.onclick = () => {
+  stopBtn.disabled = true;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'stop' }));
+  }
+  if (processorNode) processorNode.disconnect();
+  if (sourceNode) sourceNode.disconnect();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  indicator.textContent = 'Stopped';
+  indicator.className = '';
+  startBtn.disabled = false;
+};
+</script>
+</body>
+</html>
