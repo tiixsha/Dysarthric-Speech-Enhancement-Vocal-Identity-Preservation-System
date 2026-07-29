@@ -46,7 +46,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from scipy.signal import resample_poly
 
-from preprocessing import run_pipeline, PIPELINE_SAMPLE_RATE
+from src.preprocessing import run_pipeline, PIPELINE_SAMPLE_RATE
 
 # ---------------------------------------------------------------------------
 # Configuration constants
