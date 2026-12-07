@@ -1,0 +1,30 @@
+# Reorganization Log (`CHANGES.md`)
+
+This file tracks all structural moves, cleanups, and engineering decisions made during the repository reorganization.
+
+## Phase 1 & 2: Discovery & Decisions
+- **Unified Environment**: Consolidated separate Python 3.13 (`myenv`) and Python 3.11 (`ecapa-env`, `Datasets/myenv`) environments into a single **Python 3.11** environment (`requirements.txt` + `pyproject.toml`), matching `Proposal.pdf` and `speechbrain==0.5.14` / `torch==2.6.0` compatibility.
+- **Single README**: Consolidated all documentation into a single root `README.md`.
+- **Duplicate `feature_extraction.py` Resolution**: Diffed `Acquisition-Preprocessing/feature_extraction.py` against `Acquisition-Preprocessing/AcquistionandPreprocessing/src/feature_extraction.py`; the former was 100% commented out and removed, while the active `src/feature_extraction.py` was kept.
+- **Dataset Deduplication**: Retained the newer `Datasets/` workspace (Aug 16) under `data/ecapa/` and removed older duplicate copies (`Datasets - Copy/`, `ECAPA-TDNN/Datasets/`), discarded audio (`Discarded/torgo_wav/`), and `.zip` archives (`Datasets.zip`, `ECAPA-TDNN.zip`, `AcquistionandPreprocessing.zip`) after creating a full external backup.
+- **Gitignored Data & Manifests**: Excluded `data/` (raw/processed audio, pretrained models, checkpoints, and 2–23 MB manifest CSVs) and `certs/` (`*.pem`, `*.key`) from version control.
+- **Research Paper Filtering**: Kept 6 speech/ECAPA/BiLSTM/dysarthria papers in `docs/research/` and removed 2 exact SHA-256 duplicates (`2506.11165`, `phasized Channel Attention, Propagation and Aggregation.pdf`) and 8 unrelated papers (OFDM, 802.11n, WiFi sensing, image denoising, code review, LaTeX equations).
+
+## Phase 3: Execution
+1. **Backups**: Created full workspace backup at `d:\Work\Projects\Major_Project_backup_20261207` and Git branch `backup/pre-reorg`.
+2. **Git History Reconciliation**: Merged `origin/main` (`0adf7ea`) cleanly into local `main` (no force-push), untracked previously committed `__pycache__/*.pyc` and `captured_utterances/*` (`f8cdcfc`), and promoted `.git` to the repository root.
+3. **Moves (`git mv` & restructuring)**:
+   - `Acquisition-Preprocessing/AcquistionandPreprocessing/src/*` → `src/acquisition_preprocessing/`
+   - `Acquisition-Preprocessing/AcquistionandPreprocessing/static/*` → `src/acquisition_preprocessing/static/`
+   - `Acquisition-Preprocessing/AcquistionandPreprocessing/captured_utterances/*` → `data/acquisition/captured_utterances/`
+   - `Acquisition-Preprocessing/AcquistionandPreprocessing/{cert,key}.pem` → `certs/` (untracked, gitignored)
+   - `ECAPA-TDNN/main.py` → `src/ecapa_tdnn/main.py`
+   - `Datasets/scripts/*` → `src/ecapa_tdnn/scripts/`
+   - `Datasets/{raw,processed_audio,manifests,pretrained_models,checkpoints,splits}` → `data/ecapa/`
+   - `Reports/Proposal.pdf` → `docs/proposal/Proposal.pdf`
+   - Selected speech/ML PDFs from `Research Paper/` → `docs/research/`
+4. **Import & Path Fixes**:
+   - Updated `src/acquisition_preprocessing/preprocessing.py` (`from acquisition_preprocessing.rnnoise_backend import ...`).
+   - Updated `src/acquisition_preprocessing/server.py` (`from acquisition_preprocessing.preprocessing import ...`, `STATIC_DIR`, and `OUT_DIR` pointing to `data/acquisition/captured_utterances`).
+   - Updated `src/acquisition_preprocessing/run_feature_extraction_batch.py` (`from acquisition_preprocessing.feature_extraction import ...`).
+5. **Repo Standards**: Added `.gitignore`, `LICENSE` (MIT), `pyproject.toml`, `requirements.txt`, `README.md`, `tests/test_imports.py`, `.github/pull_request_template.md`, and `.github/workflows/ci.yml`.
