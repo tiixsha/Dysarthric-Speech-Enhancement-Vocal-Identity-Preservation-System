@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import pandas as pd
 import torch
 import torchaudio
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import DataLoader, Dataset
 
 SAMPLE_RATE = 16000
 
@@ -9,6 +11,7 @@ SAMPLE_RATE = 16000
 class SpeakerDataset(Dataset):
     def __init__(self, manifest_path, split, speaker_to_idx=None):
         manifest = pd.read_csv(manifest_path)
+        self.data_root = Path(manifest_path).resolve().parent.parent
         self.df = manifest[manifest["split"] == split].reset_index(drop=True)
 
         # in SpeakerDataset.__init__, after building self.df:
@@ -23,9 +26,21 @@ class SpeakerDataset(Dataset):
     def __len__(self):
         return len(self.df)
 
+    def _resolve_audio_path(self, raw_path: str) -> str:
+        p = Path(raw_path)
+        if p.exists():
+            return str(p)
+        norm = raw_path.replace("\\", "/")
+        if "processed_audio/" in norm:
+            rel = "processed_audio/" + norm.split("processed_audio/", 1)[1]
+            candidate = self.data_root / rel
+            if candidate.exists():
+                return str(candidate)
+        return str(p)
+
     def __getitem__(self, idx):
         row = self.df.iloc[idx]
-        waveform, sr = torchaudio.load(row["file_path"])
+        waveform, sr = torchaudio.load(self._resolve_audio_path(row["file_path"]))
         waveform = waveform[0]  # mono
 
         if sr != SAMPLE_RATE:
