@@ -1,23 +1,18 @@
+from pathlib import Path
+
+import numpy as np
 import torch
 import torch._dynamo
-
-from length_bucket_sampler import LengthBucketSampler
-
-"""
-Fine-tune ECAPA-TDNN (Strategy C: partial unfreeze) with AAM-Softmax,
-validating each epoch via speaker verification EER on held-out utterances
-from the 37 train-split speakers.
-"""
 import torch.nn as nn
-import numpy as np
-from torch.utils.data import DataLoader
+from length_bucket_sampler import LengthBucketSampler
 from sklearn.metrics import roc_curve
 from speechbrain.inference.speaker import EncoderClassifier
+from speechbrain.utils.fetching import LocalStrategy
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from speaker_dataset import SpeakerDataset, collate_variable_length
 from aam_softmax_head import AAMSoftmax
-from length_bucket_sampler import LengthBucketSampler
+from speaker_dataset import SpeakerDataset, collate_variable_length
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BACKBONE_LR = 1e-5
@@ -90,7 +85,12 @@ def main():
     train_loader = DataLoader(train_ds, batch_sampler=train_sampler, num_workers=0,
                            collate_fn=collate_variable_length)
 
-    encoder = EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb")
+    encoder = EncoderClassifier.from_hparams(
+        source="speechbrain/spkrec-ecapa-voxceleb",
+        savedir="pretrained_models/spkrec-ecapa-voxceleb",
+        local_strategy=LocalStrategy.COPY,
+        run_opts={"device": DEVICE},
+    )
     encoder.to(DEVICE)
     print(f"Running on device: {DEVICE}")
 
@@ -155,6 +155,7 @@ def main():
 
         if val_eer < best_eer:
             best_eer = val_eer
+            Path(CHECKPOINT_PATH).parent.mkdir(parents=True, exist_ok=True)
             torch.save({
                 "encoder_state": encoder.mods.embedding_model.state_dict(),
                 "head_state": head.state_dict(),
