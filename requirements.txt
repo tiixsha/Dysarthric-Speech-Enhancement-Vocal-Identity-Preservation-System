@@ -1,4 +1,4 @@
-# Unified Python 3.11 environment for DysarthriaClear
+# Unified Python 3.11 environment for Dysarthric Speech Enhancement and Vocal Identity Preservation System
 # (Acquisition-Preprocessing + ECAPA-TDNN)
 
 # --- Web server / streaming (P1) ---

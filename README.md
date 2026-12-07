@@ -1,8 +1,6 @@
-# DysarthriaClear
+# Dysarthric Speech Enhancement and Vocal Identity Preservation System
 
-### Dysarthric Speech Enhancement and Vocal Identity Preservation System
-
-**DysarthriaClear is a real-time, software-based speech enhancement pipeline that transforms dysarthric speech into clear, intelligible audio while preserving the speaker's unique vocal identity.**
+**This system is a real-time, software-based speech enhancement pipeline that transforms dysarthric speech into clear, intelligible audio while preserving the speaker's unique vocal identity.**
 
 Developed as a Bachelor in Computer Engineering major project at **Sagarmatha Engineering College** (Institute of Engineering, Tribhuvan University, Lalitpur, Nepal), the system combines signal conditioning, neural speaker identity encoding, Conformer-based speech restoration, HiFi-GAN waveform synthesis, and safety-critical emergency intent detection.
 
@@ -13,7 +11,7 @@ Developed as a Bachelor in Computer Engineering major project at **Sagarmatha En
 
 ## Overview
 
-Individuals with dysarthria (arising from stroke, cerebral palsy, ALS, or Parkinson's disease) often rely on Augmentative and Alternative Communication (AAC) devices that replace their natural voice with generic robotic speech or require expensive specialized hardware. DysarthriaClear addresses these limitations through a modular, real-time pipeline targeting an end-to-end latency under **300 ms**:
+Individuals with dysarthria (arising from stroke, cerebral palsy, ALS, or Parkinson's disease) often rely on Augmentative and Alternative Communication (AAC) devices that replace their natural voice with generic robotic speech or require expensive specialized hardware. This project addresses these limitations through a modular, real-time pipeline targeting an end-to-end latency under **300 ms**:
 
 - **Audio Acquisition & VAD**: Captures 16 kHz, 16-bit PCM audio and segments speech frames using WebRTC VAD with pre-roll buffering and hangover padding.
 - **Audio Preprocessing**: Applies DC offset removal, pre-emphasis ($H(z) = 1 - 0.97z^{-1}$), -23 LUFS loudness normalization, RNNoise neural denoising, and Wiener filtering.

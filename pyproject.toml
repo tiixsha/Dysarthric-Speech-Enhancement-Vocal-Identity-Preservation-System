@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dysarthria-clear"
+name = "dysarthric-speech-enhancement-vocal-identity-preservation"
 version = "0.1.0"
 description = "Dysarthric Speech Enhancement and Vocal Identity Preservation System"
 readme = "README.md"

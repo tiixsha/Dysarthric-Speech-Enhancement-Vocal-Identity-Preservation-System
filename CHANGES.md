@@ -28,3 +28,4 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
    - Updated `src/acquisition_preprocessing/server.py` (`from acquisition_preprocessing.preprocessing import ...`, `STATIC_DIR`, and `OUT_DIR` pointing to `data/acquisition/captured_utterances`).
    - Updated `src/acquisition_preprocessing/run_feature_extraction_batch.py` (`from acquisition_preprocessing.feature_extraction import ...`).
 5. **Repo Standards**: Added `.gitignore`, `LICENSE` (MIT), `pyproject.toml`, `requirements.txt`, `README.md`, `tests/test_imports.py`, `.github/pull_request_template.md`, and `.github/workflows/ci.yml`.
+- **Project Naming**: Removed `DysarthriaClear` / `dysarthria-clear` references from `README.md`, `pyproject.toml`, and `requirements.txt`, standardizing on **Dysarthric Speech Enhancement and Vocal Identity Preservation System**.
