@@ -30,7 +30,7 @@ import numpy as np
 import pyloudnorm as pyln
 from scipy.signal import lfilter, resample_poly, stft, istft
 
-from myenv.rnnoise_backend import RNNoiseDenoiser, RNNOISE_SAMPLE_RATE
+from acquisition_preprocessing.rnnoise_backend import RNNoiseDenoiser, RNNOISE_SAMPLE_RATE
 
 PIPELINE_SAMPLE_RATE = 16000
 TARGET_LUFS = -23.0

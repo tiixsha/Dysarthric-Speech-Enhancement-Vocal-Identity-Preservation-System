@@ -1,19 +1,19 @@
 """
 server.py
 
-(P1 + P2, combined).
+Audio front-end server (P1 + P2, combined).
 
-The hardware-software boundary that turns raw mic input into a clean
-signal before it hits the ECAPA-TDNN identity encoder or the Conformer
-restoration model.
+Converts raw microphone input into a clean, segmented signal before it
+reaches the ECAPA-TDNN identity encoder and the Conformer restoration
+model.
 
-    P1 — Audio Acquisition
+    P1 - Audio Acquisition
         MEMS mic -> ADC -> 16-bit PCM @ 16kHz -> WebRTC VAD -> ring-
         buffer/hangover segmenter -> closed utterance -> post-close
         quality gate.
 
-    P2 — Audio Preprocessing
-        Runs in-process on every utterance P1 accepts:
+    P2 - Audio Preprocessing
+        Runs on every utterance P1 accepts:
           1. DC offset removal
           2. Pre-emphasis
           3. Loudness normalization (BS.1770 / LUFS)
@@ -21,15 +21,10 @@ restoration model.
           5. Wiener filter, gain-floored
           6. Final loudness re-normalization
 
-
-Output contract: every WAV on disk and every "utterance_saved" message
-over the websocket is the P2-processed signal, the clean version
-downstream models actually see. The raw P1-only version also sticks
-around in captured_utterances/raw/, purely so P1 and P2 can be
-debugged independently. Rejected utterances go to
-captured_utterances/rejected/ instead of getting deleted, so we can
-go back and check for false rejections.
-
+Every WAV on disk and every "utterance_saved" websocket message is the
+P2-processed signal. The raw P1-only version is kept in
+captured_utterances/raw/ for debugging. Rejected utterances are moved
+to captured_utterances/rejected/ instead of being deleted.
 """
 
 import asyncio
@@ -46,62 +41,83 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from scipy.signal import resample_poly
 
-from src.preprocessing import run_pipeline, PIPELINE_SAMPLE_RATE
+from acquisition_preprocessing.preprocessing import run_pipeline, PIPELINE_SAMPLE_RATE
 
 # ---------------------------------------------------------------------------
 # Configuration constants
 # ---------------------------------------------------------------------------
-TARGET_SR = PIPELINE_SAMPLE_RATE   # 16000 Hz -- both the ADC target (P1) and
-                                    # what P2 requires as input. Same constant
-                                    # for both so they can't drift apart.
-FRAME_MS = 30              # webrtcvad only takes 10/20/30ms frames
+
+# Pipeline sample rate, shared by P1 and P2.
+TARGET_SR = PIPELINE_SAMPLE_RATE
+
+# webrtcvad only accepts 10/20/30ms frames.
+FRAME_MS = 30
 FRAME_SAMPLES = int(TARGET_SR * FRAME_MS / 1000)   # 480 samples
 FRAME_BYTES = FRAME_SAMPLES * 2                    # 16-bit -> 2 bytes/sample
 
-# --- Dysarthria-tuned VAD profile ---
-
+# VAD aggressiveness for the live trigger (0 = most permissive, 3 = most strict).
 VAD_MODE = 1
-TRIGGER_RATIO = 0.5       
 
-PADDING_MS = 300           # hangover: how much sustained silence it takes to
-                           # close an utterance once triggered.
+# Fraction of the trigger window that must be voiced to flip silence -> triggered.
+TRIGGER_RATIO = 0.5
 
+# Sustained silence (ms) required to close an utterance once triggered.
+PADDING_MS = 300
 NUM_PADDING_FRAMES = max(1, int(PADDING_MS / FRAME_MS))
 
-# Pre-trigger window, only used to decide WHEN to flip to triggered.
-# Kept short on purpose -- PRE_ROLL_MS below is what actually determines
-# how much audio gets recovered once we do trigger.
+# Window size used to decide when to flip to triggered.
 NUM_TRIGGER_FRAMES = NUM_PADDING_FRAMES
 
-# --- Pre-roll buffer ---
-# Keeps every frame's raw audio (voiced or not) in a rolling window of
-# the last PRE_ROLL_MS, regardless of what the VAD thought about it.
+# Rolling buffer of raw audio (every frame, regardless of VAD label) held
+# for the last PRE_ROLL_MS. Flushed into the utterance on trigger.
 PRE_ROLL_MS = 500
 NUM_PRE_ROLL_FRAMES = max(1, int(PRE_ROLL_MS / FRAME_MS))
 
-# --- Post-close quality gate ---
-
+# Stricter VAD pass run once over a closed utterance to filter out noise
+# blips that slipped past the live trigger.
 QUALITY_VAD_MODE = 2
-QUALITY_VOICED_RATIO_MIN = 0.30   #
 
+# Minimum fraction of frames in a closed utterance that must be voiced
+# to pass the quality gate.
+QUALITY_VOICED_RATIO_MIN = 0.30
 
-OUT_DIR = Path(__file__).parent / "captured_utterances"
+# Utterances shorter than this are rejected without running the quality gate.
+MIN_UTTERANCE_MS = 400
+
+# ---------------------------------------------------------------------------
+# Project paths
+# ---------------------------------------------------------------------------
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = PACKAGE_DIR.parent.parent
+
+STATIC_DIR = PACKAGE_DIR / "static"
+
+OUT_DIR = REPO_ROOT / "data" / "acquisition" / "captured_utterances"
 RAW_DIR = OUT_DIR / "raw"
 PROCESSED_DIR = OUT_DIR / "processed"
-REJECTED_DIR = OUT_DIR / "rejected"   # quarantine, not deletion 
-OUT_DIR.mkdir(exist_ok=True)
-RAW_DIR.mkdir(exist_ok=True)
-PROCESSED_DIR.mkdir(exist_ok=True)
-REJECTED_DIR.mkdir(exist_ok=True)
+REJECTED_DIR = OUT_DIR / "rejected"
+
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+RAW_DIR.mkdir(parents=True, exist_ok=True)
+PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+REJECTED_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI()
-app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+
+app.mount(
+    "/static",
+    StaticFiles(directory=STATIC_DIR),
+    name="static",
+)
 
 
 @app.get("/")
 async def index():
     from fastapi.responses import FileResponse
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+    return FileResponse(STATIC_DIR / "index.html")
+
 
 
 # ---------------------------------------------------------------------------
@@ -118,15 +134,13 @@ def resample_to_target(chunk_f32: np.ndarray, orig_sr: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# VAD segmenter (P1): ring-buffer trigger/hangover pattern. Calls
-# straight into P2 (run_pipeline) as soon as an utterance closes --
-# that call is the P1->P2 join.
+# VAD segmenter (P1)
 # ---------------------------------------------------------------------------
 class VoiceSegmenter:
     def __init__(self, on_utterance_saved, on_frame_label):
         self.vad = webrtcvad.Vad(VAD_MODE)
         self.pcm_buffer = bytearray()
-        self.ring_buffer = []          # (frame_bytes, is_speech) -- trigger/hangover decisions only
+        self.ring_buffer = []          # (frame_bytes, is_speech), used for trigger/hangover decisions
         self.pre_roll = deque(maxlen=NUM_PRE_ROLL_FRAMES)   # raw frames, independent of VAD label
         self.triggered = False
         self.voiced_frames = []
@@ -145,18 +159,10 @@ class VoiceSegmenter:
 
     def _process_frame(self, frame: bytes):
         """
-        Two separate buffers doing two separate jobs here:
-
-        - `ring_buffer` (short, NUM_TRIGGER_FRAMES): VAD-labeled frames,
-          only used to decide WHEN we've seen enough recent voiced
-          frames to flip to triggered. Fine for this to be small and
-          fast, because...
-        - `pre_roll` (longer, NUM_PRE_ROLL_FRAMES): raw audio for every
-          frame, regardless of its VAD label. This is what actually
-          gets flushed into the utterance on trigger. Since it's not
-          gated by the VAD label, a slow/soft onset the VAD spent
-          100-200ms failing to recognize is still sitting in here when
-          the trigger finally fires, instead of already being gone.
+        ring_buffer holds recent VAD labels and decides when to trigger
+        or release. pre_roll holds raw audio for every frame regardless
+        of its VAD label, and is what actually gets flushed into the
+        utterance on trigger.
         """
         is_speech = self.vad.is_speech(frame, TARGET_SR)
         self.frame_index += 1
@@ -164,7 +170,6 @@ class VoiceSegmenter:
         self.on_frame_label(is_speech, t_ms)
 
         if not self.triggered:
-            # Kept no matter what the VAD thinks of this frame.
             self.pre_roll.append(frame)
 
             self.ring_buffer.append((frame, is_speech))
@@ -173,9 +178,6 @@ class VoiceSegmenter:
             num_voiced = len([f for f, s in self.ring_buffer if s])
             if num_voiced > TRIGGER_RATIO * len(self.ring_buffer):
                 self.triggered = True
-                # Flush pre_roll (up to PRE_ROLL_MS of real audio) into
-                # the utterance -- NOT the trigger ring buffer, which is
-                # deliberately shorter and VAD-gated.
                 self.voiced_frames.extend(self.pre_roll)
                 self.pre_roll.clear()
                 self.ring_buffer = []
@@ -186,7 +188,6 @@ class VoiceSegmenter:
                 self.ring_buffer.pop(0)
             num_unvoiced = len([f for f, s in self.ring_buffer if not s])
             if num_unvoiced > TRIGGER_RATIO * len(self.ring_buffer):
-                # enough sustained silence -- close it out and hand off to P2
                 self._close_utterance()
 
     def _close_utterance(self):
@@ -199,9 +200,7 @@ class VoiceSegmenter:
             pending_index = self.utterance_count + 1
             base_name = f"utterance_{timestamp}_{pending_index}.wav"
 
-            # --- Filter 1: too short to plausibly be a word/phrase ---
-            # Cheap, so it runs first -- no reason to burn a VAD re-pass
-            # or a full P2 pass on something this obviously a blip.
+            # Reject utterances that are too short to be a real word or phrase.
             if duration_ms < MIN_UTTERANCE_MS:
                 sf.write(str(REJECTED_DIR / base_name), raw_int16, TARGET_SR, subtype="PCM_16")
                 self.voiced_frames = []
@@ -209,10 +208,8 @@ class VoiceSegmenter:
                 self.triggered = False
                 return
 
-            # --- Filter 2: quality-gate VAD over the whole utterance ---
-            # See the "Post-close quality gate" comment near
-            # QUALITY_VAD_MODE above for why this is a stricter mode and
-            # a fresh Vad() instance instead of reusing self.vad.
+            # Re-run VAD at a stricter mode over the full utterance and
+            # reject it if the voiced fraction is too low.
             quality_vad = webrtcvad.Vad(QUALITY_VAD_MODE)
             n_frames = len(raw_int16) // FRAME_SAMPLES
             if n_frames > 0:
@@ -233,15 +230,14 @@ class VoiceSegmenter:
                 self.triggered = False
                 return
 
-            # --- Made it past both filters, treat as a real utterance ---
             self.utterance_count += 1
             self.total_speech_ms += duration_ms
 
-            # --- Raw P1 output, kept for QA/debugging only ---
+            # Save the raw utterance for debugging.
             raw_path = RAW_DIR / base_name
             sf.write(str(raw_path), raw_int16, TARGET_SR, subtype="PCM_16")
 
-            # --- P1 -> P2 handoff ---
+            # Run P2 and save the processed utterance.
             t0 = time.perf_counter()
             processed_int16, report = run_pipeline(raw_int16, TARGET_SR)
             p2_latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -262,7 +258,7 @@ class VoiceSegmenter:
         self.triggered = False
 
     def flush(self):
-        """Call at session end in case there's still an open segment."""
+        """Close any utterance still open at session end."""
         if self.triggered:
             self._close_utterance()
 
@@ -291,9 +287,6 @@ async def ws_endpoint(websocket: WebSocket):
             "type": "utterance_saved",
             "filename": filename,
             "duration_ms": duration_ms,
-            # P2 diagnostics -- lets the client confirm preprocessing
-            # actually ran, and how long it took against the 300ms
-            # end-to-end latency budget.
             "p2_latency_ms": round(p2_latency_ms, 1),
             "measured_lufs": measured_lufs,
             "used_bs1770_gating": used_bs1770_gating,
@@ -336,7 +329,7 @@ async def ws_endpoint(websocket: WebSocket):
                 raw = message["bytes"]
                 int16_arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
-                # Live level meter, independent of VAD -- throttled to ~10/sec so it doesn't flood the socket.
+                # Live level meter, throttled to ~10/sec.
                 now = time.time()
                 if now - level_state["last_sent"] > 0.1:
                     rms = float(np.sqrt(np.mean(int16_arr ** 2))) if len(int16_arr) else 0.0
@@ -369,7 +362,7 @@ def save_session_plot(waveform: np.ndarray, labels) -> str:
 
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Amplitude")
-    ax.set_title("Audio Front-End (P1+P2) test — orange = frames VAD labeled as speech")
+    ax.set_title("Audio Front-End (P1+P2) test - orange = frames VAD labeled as speech")
     fig.tight_layout()
 
     fname = OUT_DIR / f"session_plot_{int(time.time())}.png"
