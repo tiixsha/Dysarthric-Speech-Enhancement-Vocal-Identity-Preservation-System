@@ -142,6 +142,14 @@ class FeatureBundle:
 # Loading helper -- bridges preprocessing.py's int16 WAV output to the
 # float32 [-1, 1] input this module expects (see tweak 6 above).
 # ---------------------------------------------------------------------------
+def ensure_float32_audio(y: np.ndarray) -> np.ndarray:
+    """Normalize integer PCM (e.g., int16 from run_pipeline) to float32 in [-1, 1]."""
+    arr = np.asarray(y)
+    if np.issubdtype(arr.dtype, np.integer):
+        return arr.astype(np.float32) / 32768.0
+    return arr.astype(np.float32, copy=False)
+
+
 def load_utterance(wav_path: str) -> np.ndarray:
     audio_int16, sr = sf.read(wav_path, dtype="int16")
     if sr != SAMPLE_RATE:
@@ -149,7 +157,7 @@ def load_utterance(wav_path: str) -> np.ndarray:
             f"Feature extraction expects {SAMPLE_RATE} Hz input from the "
             f"preprocessing stage, got {sr} Hz. Check the upstream P2 output."
         )
-    return audio_int16.astype(np.float32) / 32768.0
+    return ensure_float32_audio(audio_int16)
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +281,7 @@ def extract_features(y: np.ndarray, sr: int = SAMPLE_RATE, device: str = "cpu") 
     if sr != SAMPLE_RATE:
         raise ValueError(f"Feature extraction expects {SAMPLE_RATE} Hz input, got {sr} Hz.")
 
+    y = ensure_float32_audio(y)
     input_duration_s = len(y) / sr
 
     log_mel = compute_log_mel(y, sr)

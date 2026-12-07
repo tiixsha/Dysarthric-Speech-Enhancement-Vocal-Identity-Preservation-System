@@ -29,3 +29,4 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
    - Updated `src/acquisition_preprocessing/run_feature_extraction_batch.py` (`from acquisition_preprocessing.feature_extraction import ...`).
 5. **Repo Standards**: Added `.gitignore`, `LICENSE` (MIT), `pyproject.toml`, `requirements.txt`, `README.md`, `tests/test_imports.py`, `.github/pull_request_template.md`, and `.github/workflows/ci.yml`.
 - **Project Naming**: Removed `DysarthriaClear` / `dysarthria-clear` references from `README.md`, `pyproject.toml`, and `requirements.txt`, standardizing on **Dysarthric Speech Enhancement and Vocal Identity Preservation System**.
+- **Audio Acquisition Fix**: Added `ensure_float32_audio()` in `src/acquisition_preprocessing/feature_extraction.py` so `extract_features()` seamlessly accepts `int16` PCM directly from `preprocessing.run_pipeline()`, and added an end-to-end in-memory pipeline test in `tests/test_imports.py`.
