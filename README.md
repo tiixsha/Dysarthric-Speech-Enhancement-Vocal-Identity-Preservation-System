@@ -1,170 +1,138 @@
-# DysarthriaClear — Audio Front-End (P1 + P2, Combined)
+# DysarthriaClear
 
-This module merges the two front-end stages of the DysarthriaClear
-pipeline into a single running service:
+### Dysarthric Speech Enhancement and Vocal Identity Preservation System
 
-- **Process P1 — Audio Acquisition Layer**: MEMS mic → ADC → 16-bit PCM
-  @ 16 kHz → WebRTC VAD (Mode 3, Aggressive) → ring-buffer/hangover
-  segmenter → one complete, VAD-confirmed utterance.
-- **Process P2 — Audio Preprocessing Module**: runs immediately, in the
-  same process, on every utterance P1 hands off — DC offset removal,
-  pre-emphasis, BS.1770 loudness normalization, RNNoise spectral noise
-  reduction, and Wiener filtering, in that strict serial order.
+**DysarthriaClear is a real-time, software-based speech enhancement pipeline that transforms dysarthric speech into clear, intelligible audio while preserving the speaker's unique vocal identity.**
 
-Together they act as the hardware-software gateway described in the
-report: P1 gates the signal so only confirmed speech is ever processed,
-and P2 standardizes that speech into a clean, consistent waveform before
-it reaches the ECAPA-TDNN identity encoder and Conformer restoration
-model.
+Developed as a Bachelor in Computer Engineering major project at **Sagarmatha Engineering College** (Institute of Engineering, Tribhuvan University, Lalitpur, Nepal), the system combines signal conditioning, neural speaker identity encoding, Conformer-based speech restoration, HiFi-GAN waveform synthesis, and safety-critical emergency intent detection.
 
-Your **phone** captures audio in its browser (no app install). Your
-**laptop** runs the Python server that resamples, VAD-gates, preprocesses,
-saves clips, and produces a diagnostic plot.
+**Authors:** Pramila Oli (`079BCT023`), Rohit Paudel (`079BCT027`), Tisha Manandhar (`079BCT035`), Tiya Shrestha (`079BCT036`)  
+**License:** MIT
 
 ---
 
-## How the two stages are joined
+## Overview
 
-| Stage | Trigger | Output |
-|---|---|---|
-| P1 | Every 30 ms audio frame | Speech/silence label; on hangover close, one utterance (int16 @ 16 kHz) |
-| **Hand-off** | Utterance closes | Raw utterance passed directly into `preprocessing.run_pipeline()` — no intermediate file, no separate process |
-| P2 | Once per utterance | Cleaned utterance (int16 @ 16 kHz) + a `PreprocessingReport` (loudness, gating method used, RNNoise speech probability) |
+Individuals with dysarthria (arising from stroke, cerebral palsy, ALS, or Parkinson's disease) often rely on Augmentative and Alternative Communication (AAC) devices that replace their natural voice with generic robotic speech or require expensive specialized hardware. DysarthriaClear addresses these limitations through a modular, real-time pipeline targeting an end-to-end latency under **300 ms**:
 
-`server.py` saves **both** outputs so P1 and P2 can be inspected
-independently:
-
-- `captured_utterances/raw/utterance_<ts>_<n>.wav` — P1 output only
-  (VAD-trimmed, unprocessed).
-- `captured_utterances/processed/utterance_<ts>_<n>.wav` — P1 output
-  after the full P2 pipeline. **This is the file downstream models
-  should consume.**
-
-Each `utterance_saved` WebSocket message also reports P2's diagnostics
-(measured LUFS or fallback flag, RNNoise mean speech probability, and
-P2's own processing latency in ms) so you can confirm the hand-off ran
-and see how much of the 300 ms end-to-end budget it used.
+- **Audio Acquisition & VAD**: Captures 16 kHz, 16-bit PCM audio and segments speech frames using WebRTC VAD with pre-roll buffering and hangover padding.
+- **Audio Preprocessing**: Applies DC offset removal, pre-emphasis ($H(z) = 1 - 0.97z^{-1}$), -23 LUFS loudness normalization, RNNoise neural denoising, and Wiener filtering.
+- **Multi-Branch Feature Extraction**: Extracts 80-bin Log-Mel spectrograms, 120-dimensional MFCC matrices (static + $\Delta$ + $\Delta\Delta$), CREPE neural $F_0$ trajectories, and autocorrelation-based HNR.
+- **Speaker Identity Encoder (ECAPA-TDNN)**: Distills a 192-dimensional L2-normalized vocal fingerprint ($e_s$) from MFCCs, fine-tuned on dysarthric corpora (TORGO & UA-Speech) with AAM-Softmax.
+- **Speech Restoration & Vocoding *(Planned / In Progress)***: Slimmed Seq2Seq Conformer Transformer with FiLM speaker conditioning (trained using VITS synthetic "Digital Twin" targets) followed by HiFi-GAN waveform synthesis.
+- **Emergency Intent Detection *(Planned / In Progress)***: BiLSTM + Temporal Attention classifier restricted to 10 high-priority emergency classes to trigger caregiver alerts.
 
 ---
 
-## 0. Requirements
+## Target Performance Metrics
 
-- Phone and laptop **on the same Wi-Fi network**.
-- Laptop: Python 3.9+.
-- Phone: any modern browser (Chrome/Safari are both fine).
+| Metric | Target | Description |
+| :--- | :--- | :--- |
+| **Word Error Rate (WER)** | `< 20%` | End-to-end intelligibility across mixed severity levels |
+| **Mean Opinion Score (MOS)** | `> 3.8` | Perceptual naturalness of restored speech |
+| **PESQ** | `> 3.5` | Perceptual Evaluation of Speech Quality |
+| **Mel-Cepstral Distortion (MCD)** | `< 4.0 dB` | Spectral reconstruction fidelity (mild cases) |
+| **Speaker Embedding Cosine Similarity (SECS)** | `> 0.85` | Vocal identity preservation against enrollment |
+| **End-to-End Latency** | `< 300 ms` | Real-time edge inference budget |
+| **Emergency Intent Recall** | `>= 95%` | Macro-averaged recall across 10 safety-critical classes |
 
-## 1. Install dependencies (on the laptop)
+---
 
-```bash
-cd DysarthriaClear-AudioFrontend
-python3 -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
+## System Architecture & Module Breakdown
+
+| Component | Path | Responsibility |
+| :--- | :--- | :--- |
+| **Audio Acquisition & Server** | `src/acquisition_preprocessing/server.py`, `static/index.html` | FastAPI + WebSocket streaming server, WebRTC VAD utterance segmentation, and browser capture UI. |
+| **Audio Preprocessing** | `src/acquisition_preprocessing/preprocessing.py`, `rnnoise_backend.py` | 5-stage serial conditioning: DC removal, pre-emphasis, -23 LUFS normalization, RNNoise, Wiener filtering. |
+| **Feature Extraction** | `src/acquisition_preprocessing/feature_extraction.py`, `run_feature_extraction_batch.py` | Parallel extraction of Log-Mel (`[80 x T]`), MFCC (`[120 x T]`), CREPE $F_0$, and HNR. |
+| **ECAPA-TDNN Identity Encoder** | `src/ecapa_tdnn/main.py` | SpeechBrain `spkrec-ecapa-voxceleb` 192-dim speaker embedding extraction. |
+| **Dataset & Training Pipeline** | `src/ecapa_tdnn/scripts/` | Corpus manifest builders, silence trimming, integrity checks, AAM-Softmax fine-tuning, and EER/AUC evaluation. |
+
+---
+
+## Installation & Quick Start
+
+The entire project runs in a **single unified Python 3.11 environment**.
+
+### 1. Create and Activate the Environment
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+pip install -e . --no-deps
 ```
 
-## 2. Generate a self-signed HTTPS certificate
+### 2. Run Verification & Tests
 
-Browsers require a "secure context" (HTTPS) to grant microphone access to
-any page that isn't `localhost` — so accessing the server from your phone
-at your laptop's LAN IP needs a cert, even a self-signed one.
-
-```bash
-openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 -subj "/CN=localhost"
+```powershell
+pytest tests/
+ruff check src/ tests/
 ```
 
-(On Windows without OpenSSL installed, use Git Bash, WSL, or install
-OpenSSL via `choco install openssl`.)
+### 3. Run the Audio Acquisition & Preprocessing Server
 
-This creates `key.pem` and `cert.pem` in the project folder.
-
-## 3. Find your laptop's LAN IP address
-
-- macOS: `ipconfig getifaddr en0` (or check System Settings → Wi-Fi → Details)
-- Windows: `ipconfig` → look for "IPv4 Address" under your Wi-Fi adapter
-- Linux: `ip addr show` or `hostname -I`
-
-## 4. Start the server
-
-```bash
-uvicorn server:app --host 0.0.0.0 --port 8443 --ssl-keyfile key.pem --ssl-certfile cert.pem
+```powershell
+uvicorn acquisition_preprocessing.server:app --host 0.0.0.0 --port 8000
 ```
 
-You should see `Uvicorn running on https://0.0.0.0:8443`.
+*(If running over HTTPS on LAN for microphone permissions, pass `--ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem` using your local untracked certificates.)*
 
-## 5. Open the page on your phone
+### 4. Run ECAPA-TDNN Training & Evaluation Scripts
 
-Navigate to:
+Dataset scripts expect `data/ecapa/` as the working directory (where `manifests/`, `raw/`, `processed_audio/`, `pretrained_models/`, and `checkpoints/` reside):
 
+```powershell
+cd data/ecapa
+python ../../src/ecapa_tdnn/scripts/evaluation/compute_eer_auc.py
 ```
-https://<YOUR_LAPTOP_IP>:8443 
-```
-
-Your phone browser will show a security warning because the certificate
-is self-signed — this is expected. Tap **"Advanced" → "Proceed"**
-(Chrome) or **"Show Details" → "visit this website"** (Safari). This
-only affects the warning, not your actual security on your own local
-network.
-
-## 6. Run the test
-
-1. Tap **"Start Recording"** and grant microphone permission when prompted.
-2. Speak, pause, speak again. Watch the on-screen indicator flip between
-   **SPEECH** (green) and **silence** (gray).
-3. Each time you speak and then pause, P1 closes the utterance and hands
-   it to P2 automatically — you'll see a log line like:
-
-   ```
-   Saved utterance_1783849084_2.wav (640 ms) — P2: -23.0 LUFS, speech_prob=0.91, preproc=38.2ms
-   ```
-
-4. Tap **"Stop & Save Session Plot"** when done.
-
-## 7. Inspect the results (on the laptop)
-
-Look inside `captured_utterances/`:
-
-- `raw/utterance_<timestamp>_<n>.wav` — P1 output only: silence trimmed,
-  nothing else changed.
-- `processed/utterance_<timestamp>_<n>.wav` — same segment after the
-  full P2 pipeline (DC removal, pre-emphasis, loudness normalization,
-  RNNoise, Wiener filtering). Compare the two to hear what P2 does.
-- `session_plot_<timestamp>.png` — full session waveform with orange
-  regions showing which 30 ms frames the VAD (P1) classified as speech.
-
-## What "success" looks like
-
-- Silence periods: indicator stays gray, no orange highlighting, nothing
-  forwarded to P2 — no wasted computation on non-speech.
-- Speech periods: indicator turns green, an orange region appears in the
-  plot, a `raw/` clip is saved, and moments later a matching `processed/`
-  clip appears with a loudness reading near **-23 LUFS** and a
-  `p2_latency_ms` figure well inside the project's 300 ms real-time
-  budget.
 
 ---
 
-## Module reference
+## Dataset Management
 
-| File | Role |
-|---|---|
-| `server.py` | FastAPI + WebSocket server. Owns P1 (VAD segmentation) and calls P2 (`run_pipeline`) on every closed utterance. |
-| `preprocessing.py` | Process P2 implementation: DC offset removal, pre-emphasis, BS.1770 loudness normalization, RNNoise noise reduction, Wiener filtering. |
-| `rnnoise_backend.py` | Low-level ctypes binding used by `preprocessing.py` to call the native RNNoise library at its fixed 48 kHz frame size. |
-| `static/index.html` | Phone-side recording UI: streams mic audio over WebSocket, shows live VAD state and P2 diagnostics. |
-| `requirements.txt` | Single merged dependency list for both P1 and P2. |
+Raw audio, processed waveforms, model checkpoints, and large manifest CSVs are excluded from Git via `.gitignore` and stored locally under `data/`:
 
-## Design notes carried over from each module
+```text
+data/
+├── acquisition/
+│   └── captured_utterances/     # Live WebSocket raw/, processed/, rejected/, features/
+└── ecapa/
+    ├── raw/                     # TORGO (torgo_hf_wav/) & UA-Speech (uaspeech_wav/)
+    ├── processed_audio/         # Trimmed & normalized 16 kHz PCM waveforms
+    ├── manifests/               # Dataset split & processing CSV manifests
+    ├── pretrained_models/       # SpeechBrain spkrec-ecapa-voxceleb cache
+    └── checkpoints/             # Fine-tuned ECAPA-TDNN checkpoints
+```
 
-- **P1** discards silence before it ever reaches P2 — this is the
-  resource-conservation purpose described in the report: deep models
-  downstream never waste power/time on non-speech.
-- **P2** operates on the *whole utterance* P1 hands it, not on individual
-  10/30 ms VAD frames — loudness measurement (BS.1770) and pre-emphasis
-  filter continuity are only well-defined at that granularity.
-- Utterances shorter than 400 ms can't form a valid BS.1770 gated
-  measurement block; P2 falls back to RMS-based normalization for those
-  and reports the fallback explicitly (`used_bs1770_gating: false`)
-  rather than fabricating a LUFS value.
-- RNNoise's native rate (48 kHz) and the pipeline rate (16 kHz) are an
-  exact 3:1 ratio, so the resample round-trip around the RNNoise call
-  uses `scipy.signal.resample_poly`'s integer-ratio polyphase path.
+Corpora used: **TORGO**, **UA-Speech**, **LibriSpeech**, and **VoxCeleb2**.
+
+---
+
+## Repository Layout
+
+```text
+.
+├── .github/                     # PR template and CI workflow
+├── .gitignore                   # Excludes venvs, __pycache__, certs, audio, models, data/
+├── CHANGES.md                   # Reorganization & decision log
+├── LICENSE                      # MIT License
+├── README.md                    # Project documentation
+├── pyproject.toml               # Package, pytest, and Ruff configuration (Python 3.11)
+├── requirements.txt             # Unified Python 3.11 dependencies
+├── docs/
+│   ├── proposal/Proposal.pdf    # Official project proposal report
+│   └── research/                # Core speech enhancement, ECAPA-TDNN, & BiLSTM papers
+├── src/
+│   ├── acquisition_preprocessing/
+│   └── ecapa_tdnn/
+└── tests/
+    └── test_imports.py
+```
+
+---
+
+## License
+
+This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
