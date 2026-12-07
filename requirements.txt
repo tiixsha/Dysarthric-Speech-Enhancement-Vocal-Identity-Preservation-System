@@ -1,5 +1,5 @@
-# DysarthriaClear Audio Front-End (Process P1: Acquisition + Process P2: Preprocessing)
-# Combined, deduplicated requirements for both modules.
+# Unified Python 3.11 environment for DysarthriaClear
+# (Acquisition-Preprocessing + ECAPA-TDNN)
 
 # --- Web server / streaming (P1) ---
 fastapi
@@ -9,25 +9,27 @@ uvicorn[standard]
 webrtcvad-wheels>=2.0.10; sys_platform == "win32"
 webrtcvad>=2.0.10; sys_platform != "win32"
 
-# --- Numerical / DSP core (shared by P1 and P2) ---
-# No upper bound on numpy: pinning it below 2.0 (as I previously suggested)
-# forces pip to grab an old numpy build with no prebuilt wheel for newer
-# Python versions on Windows, which then tries to compile from source and
-# fails without a modern-enough compiler. pyloudnorm has no compiled C
-# extensions of its own (confirmed against its source), so it isn't
-# affected by numpy 2.0's ABI break the way compiled packages can be --
-# there's no real reason to hold numpy back here.
-numpy
+# --- Numerical / DSP / Data core ---
+numpy>=1.26.0,<2.0.0
 scipy
+pandas==2.2.3
+tqdm>=4.67.0
+scikit-learn
 
-# --- Audio I/O (shared by P1 and P2) ---
-soundfile
-
-# --- Session diagnostic plot (P1) ---
+# --- Audio I/O & Signal Processing ---
+soundfile>=0.12.1
+librosa==0.10.2.post1
+pyloudnorm==0.1.1
+pyrnnoise
 matplotlib
 
-# --- Loudness normalization / BS.1770 (P2) ---
-pyloudnorm
+# --- Deep Learning, F0 & Speaker Identity ---
+torch==2.6.0
+torchaudio==2.6.0
+torchcodec==0.7.0
+torchcrepe
+speechbrain==0.5.14
 
-# --- Spectral noise reduction backend (P2) ---
-pyrnnoise
+# --- Development & Verification ---
+pytest>=7.0.0
+ruff>=0.4.0
