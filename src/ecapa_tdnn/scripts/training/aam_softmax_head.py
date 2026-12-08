@@ -18,7 +18,7 @@ class AAMSoftmax(nn.Module):
         embeddings = F.normalize(embeddings, dim=1)
         weight = F.normalize(self.weight, dim=1)
         cosine = F.linear(embeddings, weight)
-        sine = torch.sqrt(1.0 - torch.clamp(cosine ** 2, 0, 1))
+        sine = torch.sqrt((1.0 - torch.clamp(cosine ** 2, 0, 1.0 - 1e-6)).clamp(min=1e-6))
         phi = cosine * self.cos_m - sine * self.sin_m
         one_hot = torch.zeros_like(cosine)
         one_hot.scatter_(1, labels.view(-1, 1), 1)

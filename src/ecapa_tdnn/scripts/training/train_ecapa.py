@@ -62,14 +62,14 @@ def validate(encoder, val_ds, device):
         s = rng.choice(speakers)
         i1, i2 = rng.choice(by_speaker[s], size=2, replace=False)
         e1, e2 = embed(i1), embed(i2)
-        same_scores.append(np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2)))
+        same_scores.append(np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2) + 1e-8))
 
     for _ in range(VAL_PAIRS_PER_CLASS):
         s1, s2 = rng.choice(speakers, size=2, replace=False)
         i1 = rng.choice(by_speaker[s1])
         i2 = rng.choice(by_speaker[s2])
         e1, e2 = embed(i1), embed(i2)
-        diff_scores.append(np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2)))
+        diff_scores.append(np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2) + 1e-8))
 
     encoder.train()
     return compute_eer(np.array(same_scores), np.array(diff_scores))
@@ -142,8 +142,12 @@ def main():
             logits = head(embeddings, labels)
             loss = loss_fn(logits, labels)
 
+            if not torch.isfinite(loss):
+                continue
+
             optimizer.zero_grad()
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(backbone_params + list(head.parameters()), max_norm=5.0)
             optimizer.step()
             epoch_loss += loss.item()
 
