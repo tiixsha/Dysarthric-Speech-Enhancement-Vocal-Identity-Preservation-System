@@ -30,6 +30,8 @@ torchcodec==0.7.0
 torchcrepe
 speechbrain==1.0.3
 huggingface_hub>=0.24.0,<1.0.0
+coqui-tts==0.25.3
+transformers<=4.46.2,>=4.43.0
 
 # --- Development & Verification ---
 pytest>=7.0.0

@@ -36,3 +36,8 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Added `src/ecapa_tdnn/scripts/evaluation/evaluate_finetuned_ecapa.py` to benchmark pretrained vs. fine-tuned ECAPA-TDNN on the speaker-disjoint `test` split (`n=1000` pairs):
     - **Pretrained Baseline**: `EER=0.2120`, `AUC=0.8676` (TORGO `0.2037`, UA-Speech `0.2130`, Dysarthric `0.2053`, Typical `0.2112`)
     - **Fine-Tuned Epoch 2** (`val_EER=0.0750`): `EER=0.1620`, `AUC=0.9088` (TORGO `0.1667`, UA-Speech `0.1729`, Dysarthric `0.1847`, Typical `0.1394`)
+- **VITS Digital Twin Target Generator**: Scaffolded `src/vits_digital_twin/` (`speaker_reference.py`, `generate_targets.py`) and `tests/test_vits_digital_twin.py` to generate 16 kHz clean Digital Twin targets for transcribed TORGO dysarthric utterances (`4,484` train+val rows) and score identity preservation (SECS) using `ecapa_finetuned_best.pt`.
+- **VITS Digital Twin Generation Complete**:
+  - Generated `4,484` pseudo-parallel `(dysarthric, clean_digital_twin)` 16 kHz WAV pairs (`train`: `4,036`, `val`: `448`) in `data/vits_targets/manifests/parallel_torgo_manifest.csv`.
+  - Mean durations: `3.68 s` (dysarthric) → `1.63 s` (clean VITS); mean ECAPA-TDNN `secs_score = 0.1198` (max `0.5778`, `torgo_F04` mean `0.2038`, `torgo_M03` mean `0.1905`; vs. `diff_cos = 0.0062` baseline).
+  - Updated `requirements.txt` with `coqui-tts==0.25.3` and `transformers<=4.46.2,>=4.43.0`.
