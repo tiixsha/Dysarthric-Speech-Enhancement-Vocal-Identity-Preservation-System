@@ -41,3 +41,4 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Generated `4,484` pseudo-parallel `(dysarthric, clean_digital_twin)` 16 kHz WAV pairs (`train`: `4,036`, `val`: `448`) in `data/vits_targets/manifests/parallel_torgo_manifest.csv`.
   - Mean durations: `3.68 s` (dysarthric) → `1.63 s` (clean VITS); mean ECAPA-TDNN `secs_score = 0.1198` (max `0.5778`, `torgo_F04` mean `0.2038`, `torgo_M03` mean `0.1905`; vs. `diff_cos = 0.0062` baseline).
   - Updated `requirements.txt` with `coqui-tts==0.25.3` and `transformers<=4.46.2,>=4.43.0`.
+- **README Alignment**: Updated `README.md` to reflect the full 7-subsystem / 8-stage proposed architecture from `docs/proposal/Proposal.pdf` (including Mermaid pipeline diagram, implementation status table, ECAPA-TDNN & VITS Digital Twin benchmarks, and updated repository layout).
