@@ -116,6 +116,7 @@ def main():
                        margin=0.2, scale=30.0).to(DEVICE)
 
     backbone_params = [p for p in encoder.mods.embedding_model.parameters() if p.requires_grad]
+    all_trainable_params = backbone_params + list(head.parameters())
     optimizer = torch.optim.AdamW([
         {"params": backbone_params, "lr": BACKBONE_LR},
         {"params": head.parameters(), "lr": HEAD_LR},
@@ -127,8 +128,14 @@ def main():
 
     for epoch in range(N_EPOCHS):
         encoder.train()
+        # Keep frozen normalization and early blocks in eval mode so running stats stay fixed.
+        encoder.mods.mean_var_norm.eval()
+        encoder.mods.embedding_model.blocks[0].eval()
+        encoder.mods.embedding_model.blocks[1].eval()
         head.train()
         epoch_loss = 0.0
+        steps_used = 0
+        skipped_batches = 0
 
         for waveforms, lengths, labels in tqdm(train_loader, desc=f"Epoch {epoch+1}"):
             waveforms = waveforms.to(DEVICE)
@@ -139,23 +146,43 @@ def main():
             feats = encoder.mods.mean_var_norm(feats, lengths)
             embeddings = encoder.mods.embedding_model(feats, lengths).squeeze(1)
 
+            if not torch.isfinite(embeddings).all():
+                skipped_batches += 1
+                continue
+
             logits = head(embeddings, labels)
             loss = loss_fn(logits, labels)
 
             if not torch.isfinite(loss):
+                skipped_batches += 1
                 continue
 
             optimizer.zero_grad()
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(backbone_params + list(head.parameters()), max_norm=5.0)
+
+            grads_finite = all(
+                torch.isfinite(p.grad).all()
+                for p in all_trainable_params
+                if p.grad is not None
+            )
+            if not grads_finite:
+                optimizer.zero_grad()
+                skipped_batches += 1
+                continue
+
+            torch.nn.utils.clip_grad_norm_(all_trainable_params, max_norm=5.0)
             optimizer.step()
             epoch_loss += loss.item()
+            steps_used += 1
 
         scheduler.step()
-        avg_loss = epoch_loss / len(train_loader)
+        avg_loss = epoch_loss / max(1, steps_used)
         val_eer = validate(encoder, val_ds, DEVICE)
 
-        print(f"Epoch {epoch+1}/{N_EPOCHS}  train_loss={avg_loss:.4f}  val_EER={val_eer:.4f}")
+        print(
+            f"Epoch {epoch+1}/{N_EPOCHS}  train_loss={avg_loss:.4f}  "
+            f"val_EER={val_eer:.4f}  (skipped={skipped_batches})"
+        )
 
         if val_eer < best_eer:
             best_eer = val_eer
