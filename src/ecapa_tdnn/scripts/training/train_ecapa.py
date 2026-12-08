@@ -16,8 +16,8 @@ from speaker_dataset import SpeakerDataset, collate_variable_length
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BACKBONE_LR = 1e-5
-HEAD_LR = 1e-3
-N_EPOCHS = 2
+HEAD_LR = 5e-4
+N_EPOCHS = 5
 BATCH_SIZE = 8
 VAL_PAIRS_PER_CLASS = 20  # matches baseline (300 same + 300 diff)
 CHECKPOINT_PATH = "checkpoints/ecapa_finetuned_best.pt"
@@ -76,7 +76,7 @@ def validate(encoder, val_ds, device):
 
 
 def main():
-    train_ds = SpeakerDataset("manifests/split_manifest.csv", split="train")
+    train_ds = SpeakerDataset("manifests/split_manifest.csv", split="train", max_duration_sec=4.0)
     val_ds = SpeakerDataset("manifests/split_manifest.csv", split="val",
                              speaker_to_idx=train_ds.speaker_to_idx)
     
@@ -113,7 +113,7 @@ def main():
         p.requires_grad = True
 
     head = AAMSoftmax(embedding_dim=192, n_speakers=len(train_ds.speaker_to_idx),
-                       margin=0.2, scale=30.0).to(DEVICE)
+                       margin=0.15, scale=30.0).to(DEVICE)
 
     backbone_params = [p for p in encoder.mods.embedding_model.parameters() if p.requires_grad]
     all_trainable_params = backbone_params + list(head.parameters())
@@ -184,7 +184,7 @@ def main():
             f"val_EER={val_eer:.4f}  (skipped={skipped_batches})"
         )
 
-        if val_eer < best_eer:
+        if np.isfinite(val_eer) and val_eer < best_eer:
             best_eer = val_eer
             Path(CHECKPOINT_PATH).parent.mkdir(parents=True, exist_ok=True)
             torch.save({

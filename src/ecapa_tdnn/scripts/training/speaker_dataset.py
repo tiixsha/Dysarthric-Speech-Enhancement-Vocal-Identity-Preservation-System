@@ -9,13 +9,17 @@ SAMPLE_RATE = 16000
 
 
 class SpeakerDataset(Dataset):
-    def __init__(self, manifest_path, split, speaker_to_idx=None):
+    def __init__(self, manifest_path, split, speaker_to_idx=None, max_duration_sec=None):
         manifest = pd.read_csv(manifest_path)
         self.data_root = Path(manifest_path).resolve().parent.parent
         self.df = manifest[manifest["split"] == split].reset_index(drop=True)
+        self.max_samples = int(max_duration_sec * SAMPLE_RATE) if max_duration_sec else None
 
         # in SpeakerDataset.__init__, after building self.df:
-        self.lengths = (self.df["duration_sec"].values * SAMPLE_RATE).astype(int)
+        lengths = (self.df["duration_sec"].values * SAMPLE_RATE).astype(int)
+        if self.max_samples is not None:
+            lengths = lengths.clip(max=self.max_samples)
+        self.lengths = lengths
 
         if speaker_to_idx is None:
             speakers = sorted(self.df["global_speaker_id"].unique())
@@ -45,6 +49,10 @@ class SpeakerDataset(Dataset):
 
         if sr != SAMPLE_RATE:
             waveform = torchaudio.functional.resample(waveform, sr, SAMPLE_RATE)
+
+        if self.max_samples is not None and waveform.shape[0] > self.max_samples:
+            start = torch.randint(0, waveform.shape[0] - self.max_samples + 1, (1,)).item()
+            waveform = waveform[start : start + self.max_samples]
 
         label = self.speaker_to_idx[row["global_speaker_id"]]
         # return raw, un-cropped, un-padded waveform + its true length

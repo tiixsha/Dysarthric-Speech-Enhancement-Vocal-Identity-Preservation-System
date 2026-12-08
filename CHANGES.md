@@ -30,3 +30,9 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
 5. **Repo Standards**: Added `.gitignore`, `LICENSE` (MIT), `pyproject.toml`, `requirements.txt`, `README.md`, `tests/test_imports.py`, `.github/pull_request_template.md`, and `.github/workflows/ci.yml`.
 - **Project Naming**: Removed `DysarthriaClear` / `dysarthria-clear` references from `README.md`, `pyproject.toml`, and `requirements.txt`, standardizing on **Dysarthric Speech Enhancement and Vocal Identity Preservation System**.
 - **Audio Acquisition Fix**: Added `ensure_float32_audio()` in `src/acquisition_preprocessing/feature_extraction.py` so `extract_features()` seamlessly accepts `int16` PCM directly from `preprocessing.run_pipeline()`, and added an end-to-end in-memory pipeline test in `tests/test_imports.py`.
+- **ECAPA-TDNN Fine-Tuning & Evaluation (`feat/ecapa-finetuning`)**:
+  - Updated `src/ecapa_tdnn/scripts/training/speaker_dataset.py` to resolve manifest audio paths relative to `data/ecapa/` and apply 4.0s random training crops (preventing Windows CUDA TDR timeouts on long clips).
+  - Fixed `AAMSoftmax` `sqrt(0)` backward NaN in `src/ecapa_tdnn/scripts/training/aam_softmax_head.py`, added gradient clipping & finite-loss/grad guards in `src/ecapa_tdnn/scripts/training/train_ecapa.py`, and pinned `speechbrain==1.0.3` + `huggingface_hub<1.0.0`.
+  - Added `src/ecapa_tdnn/scripts/evaluation/evaluate_finetuned_ecapa.py` to benchmark pretrained vs. fine-tuned ECAPA-TDNN on the speaker-disjoint `test` split (`n=1000` pairs):
+    - **Pretrained Baseline**: `EER=0.2120`, `AUC=0.8676` (TORGO `0.2037`, UA-Speech `0.2130`, Dysarthric `0.2053`, Typical `0.2112`)
+    - **Fine-Tuned Epoch 2** (`val_EER=0.0750`): `EER=0.1620`, `AUC=0.9088` (TORGO `0.1667`, UA-Speech `0.1729`, Dysarthric `0.1847`, Typical `0.1394`)
