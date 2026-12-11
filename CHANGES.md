@@ -52,3 +52,6 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Created `src/common/config.py` (`ProjectPaths` / `PATHS` with `DYSARTHRIA_DATA_DIR` override) and added package `__init__.py` files under `src/ecapa_tdnn/scripts/`.
   - Updated `src/ecapa_tdnn/main.py`, `train_ecapa.py`, `compute_eer_auc.py`, and `evaluate_finetuned_ecapa.py` to use package imports and `PATHS` so they run directly from the repo root (`python -m ...`).
   - Added `docs/DATA.md` documenting the exact `data/` layout and fresh-clone reproduction steps, and updated `README.md`.
+- **Evaluation Harness & Baselines**:
+  - Created `src/evaluation/metrics.py` (`word_error_rate`, `cosine_similarity`, `compute_mcd_dtw`, `compute_pesq`, `summarize_latencies`, `WhisperASR`) and `src/evaluation/run.py` (`python -m evaluation.run`).
+  - Added `tests/test_evaluation.py` and `pesq>=0.0.4` in `requirements.txt`.

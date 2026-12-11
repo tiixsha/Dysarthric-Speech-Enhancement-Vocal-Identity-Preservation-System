@@ -49,6 +49,7 @@ known-first-party = [
     "acquisition_preprocessing",
     "common",
     "ecapa_tdnn",
+    "evaluation",
     "pipeline",
     "vits_digital_twin",
 ]
