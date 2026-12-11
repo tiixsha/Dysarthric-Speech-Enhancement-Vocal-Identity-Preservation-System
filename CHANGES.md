@@ -42,3 +42,9 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Mean durations: `3.68 s` (dysarthric) → `1.63 s` (clean VITS); mean ECAPA-TDNN `secs_score = 0.1198` (max `0.5778`, `torgo_F04` mean `0.2038`, `torgo_M03` mean `0.1905`; vs. `diff_cos = 0.0062` baseline).
   - Updated `requirements.txt` with `coqui-tts==0.25.3` and `transformers<=4.46.2,>=4.43.0`.
 - **README Alignment**: Updated `README.md` to reflect the full 7-subsystem / 8-stage proposed architecture from `docs/proposal/Proposal.pdf` (including Mermaid pipeline diagram, implementation status table, ECAPA-TDNN & VITS Digital Twin benchmarks, and updated repository layout).
+- **CI & Ruff Cleanup**: Formatted `src/` and `tests/` with Ruff, resolved all 17 non-`E501` lint errors, and added `ignore = ["E501"]` to `pyproject.toml` so `ruff check src/ tests/` and `pytest tests/ -v` both pass cleanly.
+- **Step 1 — Shared Foundation & Pipeline Orchestrator**:
+  - Created `src/common/` (`audio.py`, `mel.py`, `interfaces.py`, `speaker.py`) with HiFi-GAN-compatible 16 kHz Log-Mel extraction (`n_fft=1024`, `win_length=1024`, `hop_length=256`, `80` Mels, `0–8000 Hz`, `power=1.0`, `slaney`, `log(clamp(x, 1e-5))`), ECAPA speaker wrapper, component protocols, and pass-through stubs (`StubSpeakerEncoder`, `StubRestorer`, `StubVocoder`, `StubIntentClassifier`).
+  - Created `src/pipeline/orchestrator.py` (`SpeechEnhancementPipeline`) running `preprocessing -> features -> embedding -> restore -> vocode -> classify` with per-stage `timings_ms`.
+  - Wired `src/acquisition_preprocessing/feature_extraction.py` to `common.mel.compute_log_mel` and `common.audio.ensure_float32_audio`, and updated the stale `MIN_SPEECH_PROB` docstring reference.
+  - Added `tests/test_pipeline.py` covering shared Mel alignment, PCM roundtrips, and end-to-end WAV-to-WAV stub pipeline execution.

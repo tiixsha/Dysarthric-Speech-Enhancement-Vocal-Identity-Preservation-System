@@ -42,7 +42,13 @@ select = [
     "C4",  # flake8-comprehensions
     "UP",  # pyupgrade
 ]
-ignore = []
+ignore = ["E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["acquisition_preprocessing", "ecapa_tdnn"]
+known-first-party = [
+    "acquisition_preprocessing",
+    "common",
+    "ecapa_tdnn",
+    "pipeline",
+    "vits_digital_twin",
+]

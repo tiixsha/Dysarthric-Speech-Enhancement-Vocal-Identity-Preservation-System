@@ -37,8 +37,8 @@ TWEAKS MADE TO THE WRITTEN PROCEDURE (and why)
    some noise suppression for signal preservation on purpose. The
    utterances most likely to fail an SNR check have already been
    rejected upstream, in server.py, by the duration filter
-   (MIN_UTTERANCE_MS) and the RNNoise speech-confidence filter
-   (MIN_SPEECH_PROB). Recomputing a hard 10 dB gate a second time here,
+   (MIN_UTTERANCE_MS) and the WebRTC VAD quality-gate filter
+   (QUALITY_VOICED_RATIO_MIN). Recomputing a hard 10 dB gate a second time here,
    against a threshold nobody has calibrated specifically for this
    module, risks silently dropping perfectly usable utterances.
    Instead this module computes an *advisory* estimated SNR (simple
@@ -81,15 +81,19 @@ TWEAKS MADE TO THE WRITTEN PROCEDURE (and why)
 """
 
 from dataclasses import dataclass
-from typing import Optional
 
-import numpy as np
 import librosa
+import numpy as np
 import soundfile as sf
+
+from common.audio import ensure_float32_audio
+from common.mel import MEL_CONFIG
+from common.mel import compute_log_mel as _shared_compute_log_mel
 
 try:
     import torch
     import torchcrepe
+
     _TORCHCREPE_AVAILABLE = True
 except ImportError:
     _TORCHCREPE_AVAILABLE = False
@@ -98,43 +102,47 @@ except ImportError:
 # ---------------------------------------------------------------------------
 # Configuration constants
 # ---------------------------------------------------------------------------
-SAMPLE_RATE = 16000          # must match preprocessing.py's PIPELINE_SAMPLE_RATE
-N_FFT = 1024
-HOP_LENGTH = 256
-N_MELS = 80
-N_MFCC = 40                  # base coefficients; final matrix is 3x this (static+delta+delta2)
-FMIN = 50.0                  # Hz -- below typical dysarthric/adult speech F0 floor
-FMAX = 7600.0                # Hz -- Nyquist-safe upper bound at 16kHz
+SAMPLE_RATE = (
+    MEL_CONFIG.sample_rate
+)  # must match preprocessing.py's PIPELINE_SAMPLE_RATE
+N_FFT = MEL_CONFIG.n_fft
+HOP_LENGTH = MEL_CONFIG.hop_length
+N_MELS = MEL_CONFIG.n_mels
+N_MFCC = 40  # base coefficients; final matrix is 3x this (static+delta+delta2)
+FMIN = MEL_CONFIG.fmin
+FMAX = MEL_CONFIG.fmax
 
-CREPE_MODEL = "full"         # torchcrepe model capacity: "full" or "tiny"
+CREPE_MODEL = "full"  # torchcrepe model capacity: "full" or "tiny"
 CREPE_FMIN = 50.0
-CREPE_FMAX = 550.0           # covers adult speaking F0 range with margin
+CREPE_FMAX = 550.0  # covers adult speaking F0 range with margin
 
-HNR_MIN_F0 = 60.0            # Hz -- lower bound for autocorrelation lag search
-HNR_MAX_F0 = 400.0           # Hz -- upper bound for autocorrelation lag search
+HNR_MIN_F0 = 60.0  # Hz -- lower bound for autocorrelation lag search
+HNR_MAX_F0 = 400.0  # Hz -- upper bound for autocorrelation lag search
 HNR_FRAME_MS = 30.0
-HNR_HOP_MS = 16.0            # matches HOP_LENGTH/SAMPLE_RATE for alignment with spectral branch
+HNR_HOP_MS = 16.0  # matches HOP_LENGTH/SAMPLE_RATE for alignment with spectral branch
 
 
 @dataclass
 class FeatureReport:
     """Diagnostics alongside the feature bundle -- for logging/QA, not gating."""
+
     input_duration_s: float
     n_frames_stft: int
-    estimated_snr_db: Optional[float]
-    mean_f0_hz: Optional[float]
-    voiced_fraction: Optional[float]
-    mean_hnr_db: Optional[float]
+    estimated_snr_db: float | None
+    mean_f0_hz: float | None
+    voiced_fraction: float | None
+    mean_hnr_db: float | None
 
 
 @dataclass
 class FeatureBundle:
     """One utterance's full multi-branch feature set."""
-    log_mel: np.ndarray      # [80, T]      -> routed to Speech Restoration Model
-    mfcc: np.ndarray         # [120, T']    -> routed to Speaker Identity Encoder
-    f0_hz: np.ndarray        # [T_f0]       CREPE fundamental frequency trajectory
+
+    log_mel: np.ndarray  # [80, T]      -> routed to Speech Restoration Model
+    mfcc: np.ndarray  # [120, T']    -> routed to Speaker Identity Encoder
+    f0_hz: np.ndarray  # [T_f0]       CREPE fundamental frequency trajectory
     voiced_flag: np.ndarray  # [T_f0]       bool, from CREPE periodicity threshold
-    hnr_db: np.ndarray       # [T_hnr]      harmonic-to-noise ratio per frame
+    hnr_db: np.ndarray  # [T_hnr]      harmonic-to-noise ratio per frame
     report: FeatureReport
 
 
@@ -142,14 +150,6 @@ class FeatureBundle:
 # Loading helper -- bridges preprocessing.py's int16 WAV output to the
 # float32 [-1, 1] input this module expects (see tweak 6 above).
 # ---------------------------------------------------------------------------
-def ensure_float32_audio(y: np.ndarray) -> np.ndarray:
-    """Normalize integer PCM (e.g., int16 from run_pipeline) to float32 in [-1, 1]."""
-    arr = np.asarray(y)
-    if np.issubdtype(arr.dtype, np.integer):
-        return arr.astype(np.float32) / 32768.0
-    return arr.astype(np.float32, copy=False)
-
-
 def load_utterance(wav_path: str) -> np.ndarray:
     audio_int16, sr = sf.read(wav_path, dtype="int16")
     if sr != SAMPLE_RATE:
@@ -163,15 +163,19 @@ def load_utterance(wav_path: str) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # Advisory SNR estimate (tweak 1) -- logged, never a hard gate here.
 # ---------------------------------------------------------------------------
-def estimate_snr_db(y: np.ndarray, frame_length: int = 480, hop_length: int = 240) -> Optional[float]:
+def estimate_snr_db(
+    y: np.ndarray, frame_length: int = 480, hop_length: int = 240
+) -> float | None:
     frame_powers = []
     for start in range(0, len(y) - frame_length, hop_length):
-        frame = y[start:start + frame_length]
-        frame_powers.append(np.mean(frame ** 2))
+        frame = y[start : start + frame_length]
+        frame_powers.append(np.mean(frame**2))
     if len(frame_powers) < 2:
         return None
     frame_powers = np.array(frame_powers)
-    noise_power = np.percentile(frame_powers, 10)   # quietest 10% approximates noise floor
+    noise_power = np.percentile(
+        frame_powers, 10
+    )  # quietest 10% approximates noise floor
     signal_power = np.mean(frame_powers)
     if noise_power <= 0:
         return None
@@ -182,14 +186,8 @@ def estimate_snr_db(y: np.ndarray, frame_length: int = 480, hop_length: int = 24
 # Branch 1 -- Spectral: STFT -> Log-Mel -> MFCC + deltas
 # ---------------------------------------------------------------------------
 def compute_log_mel(y: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
-    stft = librosa.stft(y, n_fft=N_FFT, hop_length=HOP_LENGTH, window="hann")
-    magnitude = np.abs(stft)
-
-    mel_filterbank = librosa.filters.mel(sr=sr, n_fft=N_FFT, n_mels=N_MELS, fmin=FMIN, fmax=FMAX)
-    mel_spectrogram = mel_filterbank @ magnitude
-
-    log_mel = librosa.power_to_db(mel_spectrogram ** 2, ref=np.max)
-    return log_mel  # [80, T]
+    """Delegate to shared HiFi-GAN-compatible Log-Mel extractor [80, T]."""
+    return _shared_compute_log_mel(y, sr)
 
 
 def compute_mfcc(log_mel: np.ndarray) -> np.ndarray:
@@ -198,10 +196,10 @@ def compute_mfcc(log_mel: np.ndarray) -> np.ndarray:
     stacked with delta and delta-delta to form the 120-dim matrix
     (see tweak 2).
     """
-    mfcc_base = librosa.feature.mfcc(S=log_mel, n_mfcc=N_MFCC)          # [40, T]
-    mfcc_delta = librosa.feature.delta(mfcc_base, order=1)             # [40, T]
-    mfcc_delta2 = librosa.feature.delta(mfcc_base, order=2)            # [40, T]
-    return np.vstack([mfcc_base, mfcc_delta, mfcc_delta2])             # [120, T]
+    mfcc_base = librosa.feature.mfcc(S=log_mel, n_mfcc=N_MFCC)  # [40, T]
+    mfcc_delta = librosa.feature.delta(mfcc_base, order=1)  # [40, T]
+    mfcc_delta2 = librosa.feature.delta(mfcc_base, order=2)  # [40, T]
+    return np.vstack([mfcc_base, mfcc_delta, mfcc_delta2])  # [120, T]
 
 
 # ---------------------------------------------------------------------------
@@ -250,12 +248,12 @@ def compute_hnr(y: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
 
     hnr_values = []
     for start in range(0, len(y) - frame_length, hop_length):
-        frame = y[start:start + frame_length]
+        frame = y[start : start + frame_length]
         frame = frame - np.mean(frame)
         windowed = frame * np.hanning(len(frame))
 
         autocorr = np.correlate(windowed, windowed, mode="full")
-        autocorr = autocorr[len(autocorr) // 2:]  # keep non-negative lags
+        autocorr = autocorr[len(autocorr) // 2 :]  # keep non-negative lags
         if autocorr[0] <= 0:
             hnr_values.append(0.0)
             continue
@@ -277,9 +275,13 @@ def compute_hnr(y: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # Consolidation + routing
 # ---------------------------------------------------------------------------
-def extract_features(y: np.ndarray, sr: int = SAMPLE_RATE, device: str = "cpu") -> FeatureBundle:
+def extract_features(
+    y: np.ndarray, sr: int = SAMPLE_RATE, device: str = "cpu"
+) -> FeatureBundle:
     if sr != SAMPLE_RATE:
-        raise ValueError(f"Feature extraction expects {SAMPLE_RATE} Hz input, got {sr} Hz.")
+        raise ValueError(
+            f"Feature extraction expects {SAMPLE_RATE} Hz input, got {sr} Hz."
+        )
 
     y = ensure_float32_audio(y)
     input_duration_s = len(y) / sr
