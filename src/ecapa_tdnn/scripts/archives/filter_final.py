@@ -15,8 +15,9 @@ Usage:
     python filter_final.py
 """
 
-import pandas as pd
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).parent.parent
 INPUT_MANIFEST = ROOT / "manifests" / "combined_manifest_final.csv"
@@ -65,12 +66,14 @@ def main():
         lambda p: any(sub in p for sub in HARDCODED_EXCLUDE_SUBSTRINGS)
     )
     for _, row in df[mask_hardcoded].iterrows():
-        exclusion_records.append({
-            PATH_COL: row[PATH_COL],
-            DURATION_COL: row[DURATION_COL],
-            "reason": "confirmed corrupted via transcription review "
-                      "(duration physically inconsistent with labeled content)",
-        })
+        exclusion_records.append(
+            {
+                PATH_COL: row[PATH_COL],
+                DURATION_COL: row[DURATION_COL],
+                "reason": "confirmed corrupted via transcription review "
+                "(duration physically inconsistent with labeled content)",
+            }
+        )
 
     # --- Rule 2: evidence-based duration bounds ---
     def out_of_bounds(row):
@@ -82,12 +85,14 @@ def main():
     mask_duration = df.apply(out_of_bounds, axis=1)
     for _, row in df[mask_duration & ~mask_hardcoded].iterrows():
         rule = RULES[row["_dataset"]]
-        exclusion_records.append({
-            PATH_COL: row[PATH_COL],
-            DURATION_COL: row[DURATION_COL],
-            "reason": f"duration outside evidence-based [{rule['min_sec']}, {rule['max_sec']}]s "
-                      f"bound for {row['_dataset']}",
-        })
+        exclusion_records.append(
+            {
+                PATH_COL: row[PATH_COL],
+                DURATION_COL: row[DURATION_COL],
+                "reason": f"duration outside evidence-based [{rule['min_sec']}, {rule['max_sec']}]s "
+                f"bound for {row['_dataset']}",
+            }
+        )
 
     exclude_mask = mask_hardcoded | mask_duration
     cleaned_df = df[~exclude_mask].drop(columns=["_dataset"])
@@ -101,7 +106,9 @@ def main():
     print(f"Excluded files:  {len(excluded_df)}")
     print(f"Remaining files: {len(cleaned_df)}")
     print(f"\nOriginal total duration:  {df[DURATION_COL].sum() / 3600:.2f} hours")
-    print(f"Cleaned total duration:   {cleaned_df[DURATION_COL].sum() / 3600:.2f} hours")
+    print(
+        f"Cleaned total duration:   {cleaned_df[DURATION_COL].sum() / 3600:.2f} hours"
+    )
 
     if len(excluded_df):
         print("\n=== Excluded files ===")

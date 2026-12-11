@@ -4,15 +4,19 @@ import numpy as np
 import torch
 import torch._dynamo
 import torch.nn as nn
-from length_bucket_sampler import LengthBucketSampler
 from sklearn.metrics import roc_curve
 from speechbrain.inference.speaker import EncoderClassifier
 from speechbrain.utils.fetching import LocalStrategy
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from aam_softmax_head import AAMSoftmax
-from speaker_dataset import SpeakerDataset, collate_variable_length
+from common.config import PATHS
+from ecapa_tdnn.scripts.training.aam_softmax_head import AAMSoftmax
+from ecapa_tdnn.scripts.training.length_bucket_sampler import LengthBucketSampler
+from ecapa_tdnn.scripts.training.speaker_dataset import (
+    SpeakerDataset,
+    collate_variable_length,
+)
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BACKBONE_LR = 1e-5
@@ -20,7 +24,7 @@ HEAD_LR = 5e-4
 N_EPOCHS = 5
 BATCH_SIZE = 8
 VAL_PAIRS_PER_CLASS = 20  # matches baseline (300 same + 300 diff)
-CHECKPOINT_PATH = "checkpoints/ecapa_finetuned_best.pt"
+CHECKPOINT_PATH = PATHS.ecapa_checkpoint_path
 
 
 def compute_eer(same_scores, diff_scores):
@@ -49,7 +53,9 @@ def validate(encoder, val_ds, device):
     def embed(idx):
         waveform, _, _ = val_ds[idx]
         waveform = waveform.unsqueeze(0).to(device)
-        full_length = torch.tensor([1.0]).to(device)  # single clip, no padding, all real
+        full_length = torch.tensor([1.0]).to(
+            device
+        )  # single clip, no padding, all real
         feats = encoder.mods.compute_features(waveform)
         feats = encoder.mods.mean_var_norm(feats, full_length)
         emb = encoder.mods.embedding_model(feats, full_length).squeeze()
@@ -62,32 +68,46 @@ def validate(encoder, val_ds, device):
         s = rng.choice(speakers)
         i1, i2 = rng.choice(by_speaker[s], size=2, replace=False)
         e1, e2 = embed(i1), embed(i2)
-        same_scores.append(np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2) + 1e-8))
+        same_scores.append(
+            np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2) + 1e-8)
+        )
 
     for _ in range(VAL_PAIRS_PER_CLASS):
         s1, s2 = rng.choice(speakers, size=2, replace=False)
         i1 = rng.choice(by_speaker[s1])
         i2 = rng.choice(by_speaker[s2])
         e1, e2 = embed(i1), embed(i2)
-        diff_scores.append(np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2) + 1e-8))
+        diff_scores.append(
+            np.dot(e1, e2) / (np.linalg.norm(e1) * np.linalg.norm(e2) + 1e-8)
+        )
 
     encoder.train()
     return compute_eer(np.array(same_scores), np.array(diff_scores))
 
 
 def main():
-    train_ds = SpeakerDataset("manifests/split_manifest.csv", split="train", max_duration_sec=4.0)
-    val_ds = SpeakerDataset("manifests/split_manifest.csv", split="val",
-                             speaker_to_idx=train_ds.speaker_to_idx)
-    
+    train_ds = SpeakerDataset(
+        PATHS.ecapa_split_manifest, split="train", max_duration_sec=4.0
+    )
+    val_ds = SpeakerDataset(
+        PATHS.ecapa_split_manifest,
+        split="val",
+        speaker_to_idx=train_ds.speaker_to_idx,
+    )
 
-    train_sampler = LengthBucketSampler(train_ds.lengths, batch_size=BATCH_SIZE, shuffle=True)
-    train_loader = DataLoader(train_ds, batch_sampler=train_sampler, num_workers=0,
-                           collate_fn=collate_variable_length)
+    train_sampler = LengthBucketSampler(
+        train_ds.lengths, batch_size=BATCH_SIZE, shuffle=True
+    )
+    train_loader = DataLoader(
+        train_ds,
+        batch_sampler=train_sampler,
+        num_workers=0,
+        collate_fn=collate_variable_length,
+    )
 
     encoder = EncoderClassifier.from_hparams(
         source="speechbrain/spkrec-ecapa-voxceleb",
-        savedir="pretrained_models/spkrec-ecapa-voxceleb",
+        savedir=str(PATHS.ecapa_pretrained_dir),
         local_strategy=LocalStrategy.COPY,
         run_opts={"device": DEVICE},
     )
@@ -112,15 +132,23 @@ def main():
     for p in encoder.mods.embedding_model.fc.parameters():
         p.requires_grad = True
 
-    head = AAMSoftmax(embedding_dim=192, n_speakers=len(train_ds.speaker_to_idx),
-                       margin=0.15, scale=30.0).to(DEVICE)
+    head = AAMSoftmax(
+        embedding_dim=192,
+        n_speakers=len(train_ds.speaker_to_idx),
+        margin=0.15,
+        scale=30.0,
+    ).to(DEVICE)
 
-    backbone_params = [p for p in encoder.mods.embedding_model.parameters() if p.requires_grad]
+    backbone_params = [
+        p for p in encoder.mods.embedding_model.parameters() if p.requires_grad
+    ]
     all_trainable_params = backbone_params + list(head.parameters())
-    optimizer = torch.optim.AdamW([
-        {"params": backbone_params, "lr": BACKBONE_LR},
-        {"params": head.parameters(), "lr": HEAD_LR},
-    ])
+    optimizer = torch.optim.AdamW(
+        [
+            {"params": backbone_params, "lr": BACKBONE_LR},
+            {"params": head.parameters(), "lr": HEAD_LR},
+        ]
+    )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=N_EPOCHS)
     loss_fn = nn.CrossEntropyLoss()
 
@@ -137,7 +165,7 @@ def main():
         steps_used = 0
         skipped_batches = 0
 
-        for waveforms, lengths, labels in tqdm(train_loader, desc=f"Epoch {epoch+1}"):
+        for waveforms, lengths, labels in tqdm(train_loader, desc=f"Epoch {epoch + 1}"):
             waveforms = waveforms.to(DEVICE)
             lengths = lengths.to(DEVICE)
             labels = labels.to(DEVICE)
@@ -180,22 +208,27 @@ def main():
         val_eer = validate(encoder, val_ds, DEVICE)
 
         print(
-            f"Epoch {epoch+1}/{N_EPOCHS}  train_loss={avg_loss:.4f}  "
+            f"Epoch {epoch + 1}/{N_EPOCHS}  train_loss={avg_loss:.4f}  "
             f"val_EER={val_eer:.4f}  (skipped={skipped_batches})"
         )
 
         if np.isfinite(val_eer) and val_eer < best_eer:
             best_eer = val_eer
             Path(CHECKPOINT_PATH).parent.mkdir(parents=True, exist_ok=True)
-            torch.save({
-                "encoder_state": encoder.mods.embedding_model.state_dict(),
-                "head_state": head.state_dict(),
-                "epoch": epoch,
-                "val_eer": val_eer,
-            }, CHECKPOINT_PATH)
+            torch.save(
+                {
+                    "encoder_state": encoder.mods.embedding_model.state_dict(),
+                    "head_state": head.state_dict(),
+                    "epoch": epoch,
+                    "val_eer": val_eer,
+                },
+                CHECKPOINT_PATH,
+            )
             print(f"  -> new best, saved to {CHECKPOINT_PATH}")
 
-    print(f"\nBest val EER: {best_eer:.4f}  (baseline was 0.1733 overall / pretrained, unfine-tuned)")
+    print(
+        f"\nBest val EER: {best_eer:.4f}  (baseline was 0.1733 overall / pretrained, unfine-tuned)"
+    )
 
 
 if __name__ == "__main__":

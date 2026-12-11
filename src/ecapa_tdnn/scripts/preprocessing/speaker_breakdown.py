@@ -24,20 +24,28 @@ print(processed.groupby("dataset")["global_speaker_id"].nunique())
 
 print("\n=== Full speaker list with utterance counts, grouped by dataset ===")
 for dataset_name, group_df in processed.groupby("dataset"):
-    print(f"\n--- {dataset_name} ({group_df['global_speaker_id'].nunique()} speakers) ---")
+    print(
+        f"\n--- {dataset_name} ({group_df['global_speaker_id'].nunique()} speakers) ---"
+    )
     print(group_df["global_speaker_id"].value_counts().sort_index())
 
 print("\n=== Sanity check: any speaker ID appearing in more than one dataset? ===")
 dupe_check = processed.groupby("global_speaker_id")["dataset"].nunique()
 cross_dataset = dupe_check[dupe_check > 1]
-print(f"{len(cross_dataset)} speaker IDs found in multiple datasets" +
-      (" — good, none." if len(cross_dataset) == 0 else f":\n{cross_dataset}"))
+print(
+    f"{len(cross_dataset)} speaker IDs found in multiple datasets"
+    + (" — good, none." if len(cross_dataset) == 0 else f":\n{cross_dataset}")
+)
 
 # Save it to a file too, so you have a reference doc for the split script
-summary = processed.groupby(["dataset", "global_speaker_id"]).agg(
-    n_utterances=("file_path", "count"),
-    group=("group", "first"),
-    gender=("gender", "first"),
-).reset_index()
+summary = (
+    processed.groupby(["dataset", "global_speaker_id"])
+    .agg(
+        n_utterances=("file_path", "count"),
+        group=("group", "first"),
+        gender=("gender", "first"),
+    )
+    .reset_index()
+)
 summary.to_csv("manifests/speaker_summary.csv", index=False)
 print("\nSaved manifests/speaker_summary.csv")

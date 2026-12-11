@@ -1,9 +1,8 @@
 """Evaluate pretrained vs. fine-tuned ECAPA-TDNN on the speaker-disjoint test split."""
 
-from pathlib import Path
 import random
+from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import torch
 import torchaudio
@@ -13,10 +12,12 @@ from sklearn.metrics import roc_auc_score, roc_curve
 from speechbrain.inference.speaker import EncoderClassifier
 from speechbrain.utils.fetching import LocalStrategy
 
+from common.config import PATHS
+
 SEED = 42
 N_SAME_PAIRS = 500
 N_DIFF_PAIRS = 500
-CHECKPOINT_PATH = "checkpoints/ecapa_finetuned_best.pt"
+CHECKPOINT_PATH = PATHS.ecapa_checkpoint_path
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -80,22 +81,28 @@ def print_summary(title: str, df: pd.DataFrame):
     eer, auc, n = compute_eer_auc(df)
     same_mean = df[df["pair_type"] == "same"]["similarity"].mean()
     diff_mean = df[df["pair_type"] == "diff"]["similarity"].mean()
-    print(f"Overall (n={n}): EER={eer:.4f}, AUC={auc:.4f}, same_cos={same_mean:.4f}, diff_cos={diff_mean:.4f}")
+    print(
+        f"Overall (n={n}): EER={eer:.4f}, AUC={auc:.4f}, same_cos={same_mean:.4f}, diff_cos={diff_mean:.4f}"
+    )
     for col in ["dataset", "group"]:
         for name, grp in df.groupby(col):
             e, a, cnt = compute_eer_auc(grp)
             s_m = grp[grp["pair_type"] == "same"]["similarity"].mean()
-            print(f"  {col}={name} (n={cnt}): EER={e:.4f}, AUC={a:.4f}, same_cos={s_m:.4f}")
+            print(
+                f"  {col}={name} (n={cnt}): EER={e:.4f}, AUC={a:.4f}, same_cos={s_m:.4f}"
+            )
 
 
 def main():
-    manifest_path = Path("manifests/split_manifest.csv").resolve()
+    manifest_path = PATHS.ecapa_split_manifest.resolve()
     data_root = manifest_path.parent.parent
     df = pd.read_csv(manifest_path)
     test_df = df[df["split"] == "test"].copy()
 
     random.seed(SEED)
-    speaker_files = test_df.groupby("global_speaker_id")["file_path"].apply(list).to_dict()
+    speaker_files = (
+        test_df.groupby("global_speaker_id")["file_path"].apply(list).to_dict()
+    )
     eligible = [s for s, files in speaker_files.items() if len(files) >= 2]
     all_speakers = list(speaker_files.keys())
 
@@ -115,7 +122,7 @@ def main():
     # 1. Pretrained baseline on test split
     baseline = EncoderClassifier.from_hparams(
         source="speechbrain/spkrec-ecapa-voxceleb",
-        savedir="pretrained_models/spkrec-ecapa-voxceleb",
+        savedir=str(PATHS.ecapa_pretrained_dir),
         local_strategy=LocalStrategy.COPY,
         run_opts={"device": DEVICE},
     )
@@ -126,7 +133,7 @@ def main():
     # 2. Fine-tuned model on test split
     finetuned = EncoderClassifier.from_hparams(
         source="speechbrain/spkrec-ecapa-voxceleb",
-        savedir="pretrained_models/spkrec-ecapa-voxceleb",
+        savedir=str(PATHS.ecapa_pretrained_dir),
         local_strategy=LocalStrategy.COPY,
         run_opts={"device": DEVICE},
     )
@@ -135,7 +142,7 @@ def main():
     finetuned.eval()
     ft_res = evaluate_model(finetuned, pairs, meta, data_root)
     print_summary(f"Fine-Tuned Epoch {ckpt['epoch'] + 1} (Test Split)", ft_res)
-    ft_res.to_csv("manifests/finetuned_test_similarity_results.csv", index=False)
+    ft_res.to_csv(PATHS.ecapa_finetuned_test_results, index=False)
 
 
 if __name__ == "__main__":

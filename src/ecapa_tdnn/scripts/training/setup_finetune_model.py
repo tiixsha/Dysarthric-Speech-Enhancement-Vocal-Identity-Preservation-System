@@ -1,5 +1,4 @@
 # setup_finetune_model.py
-import torch
 import torch.nn as nn
 from speechbrain.inference.speaker import EncoderClassifier
 from speechbrain.utils.fetching import LocalStrategy
@@ -33,8 +32,12 @@ for param in embedding_model.fc.parameters():
 
 new_head = nn.Linear(192, N_TRAIN_SPEAKERS)
 
-frozen_params = sum(p.numel() for p in embedding_model.parameters() if not p.requires_grad)
-trainable_params = sum(p.numel() for p in embedding_model.parameters() if p.requires_grad)
+frozen_params = sum(
+    p.numel() for p in embedding_model.parameters() if not p.requires_grad
+)
+trainable_params = sum(
+    p.numel() for p in embedding_model.parameters() if p.requires_grad
+)
 head_params = sum(p.numel() for p in new_head.parameters())
 
 print(f"Frozen (embedding_model):    {frozen_params:,}")
@@ -44,9 +47,9 @@ print(f"Total trainable (backbone + head): {trainable_params + head_params:,}")
 
 print("\nPer-block requires_grad check:")
 for i, block in enumerate(embedding_model.blocks):
-    states = set(p.requires_grad for p in block.parameters())
+    states = {p.requires_grad for p in block.parameters()}
     print(f"  blocks[{i}]: requires_grad = {states}")
 for name in ["mfa", "asp", "asp_bn", "fc"]:
     module = getattr(embedding_model, name)
-    states = set(p.requires_grad for p in module.parameters())
+    states = {p.requires_grad for p in module.parameters()}
     print(f"  {name}: requires_grad = {states}")

@@ -10,18 +10,19 @@ Usage:
     python compute_missing_durations.py
 """
 
+from pathlib import Path
+
 import pandas as pd
 import soundfile as sf
-from pathlib import Path
 from tqdm import tqdm
 
-INPUT_MANIFEST = "manifests/combined_manifest.csv"          # your ORIGINAL manifest
+INPUT_MANIFEST = "manifests/combined_manifest.csv"  # your ORIGINAL manifest
 OUTPUT_MANIFEST = "manifests/combined_manifest_durations_filled.csv"
 FAILED_LOG = "duration_computation_failures.csv"
 
 PATH_COL = "file_path"
 DURATION_COL = "duration_sec"
-DATA_ROOT = Path(".")   # adjust if file_path values are relative to a different root
+DATA_ROOT = Path(".")  # adjust if file_path values are relative to a different root
 
 
 def main():
@@ -49,7 +50,7 @@ def main():
     if failures:
         pd.DataFrame(failures).to_csv(FAILED_LOG, index=False)
 
-    print(f"\n=== Summary ===")
+    print("\n=== Summary ===")
     print(f"Successfully filled: {filled}")
     print(f"Failed to load:      {len(failures)}")
     print(f"Still null after run: {df[DURATION_COL].isna().sum()}")

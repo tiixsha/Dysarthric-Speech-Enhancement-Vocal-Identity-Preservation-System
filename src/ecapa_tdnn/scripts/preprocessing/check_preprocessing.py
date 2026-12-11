@@ -12,13 +12,13 @@ and in aggregate, so you can see both the average effect and any outliers.
 """
 
 import csv
-import glob
 import os
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 import torchaudio
+from pyrnnoise import RNNoise
 from scipy.signal import wiener
 from speechbrain.inference.speaker import EncoderClassifier
 
@@ -26,13 +26,17 @@ from speechbrain.inference.speaker import EncoderClassifier
 # Config
 # ---------------------------------------------------------------------------
 
-CHECKPOINT_PATH = "<your finetuned checkpoint>"   # e.g. "results/ecapa_strategyC/save"
-MANIFEST_PATH = "manifests/split_manifest.csv"     # from Stage 4
+CHECKPOINT_PATH = "<your finetuned checkpoint>"  # e.g. "results/ecapa_strategyC/save"
+MANIFEST_PATH = "manifests/split_manifest.csv"  # from Stage 4
 TEST_SPEAKERS = {
-    "torgo_F03", "torgo_FC01",
-    "uaspeech_CM09", "uaspeech_CM12", "uaspeech_M09", "uaspeech_M11",
+    "torgo_F03",
+    "torgo_FC01",
+    "uaspeech_CM09",
+    "uaspeech_CM12",
+    "uaspeech_M09",
+    "uaspeech_M11",
 }
-N_UTTERANCES_PER_SPEAKER = 3   # keep the run small to start; raise once it works
+N_UTTERANCES_PER_SPEAKER = 3  # keep the run small to start; raise once it works
 OUTPUT_CSV = "preprocessing_mismatch_results.csv"
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -51,8 +55,8 @@ model.eval()
 def embed(waveform: torch.Tensor) -> torch.Tensor:
     """waveform: 1D float tensor, mono, 16kHz. Returns 1D embedding tensor."""
     with torch.no_grad():
-        wav = waveform.unsqueeze(0).to(device)          # [1, T]
-        length = torch.tensor([1.0]).to(device)          # full-length, no padding
+        wav = waveform.unsqueeze(0).to(device)  # [1, T]
+        length = torch.tensor([1.0]).to(device)  # full-length, no padding
         emb = model.encode_batch(wav, length)
         return emb.squeeze().cpu()
 
@@ -61,13 +65,14 @@ def embed(waveform: torch.Tensor) -> torch.Tensor:
 # Preprocessing variants
 # ---------------------------------------------------------------------------
 
+
 def apply_pre_emphasis(waveform: torch.Tensor, coeff: float = 0.97) -> torch.Tensor:
     return torch.cat([waveform[:1], waveform[1:] - coeff * waveform[:-1]])
 
 
 # --- RNNoise ---
 # Swap this import/binding for whatever your production system actually uses.
-from pyrnnoise import RNNoise
+
 _rnnoise = RNNoise(sample_rate=48000)
 
 
@@ -87,7 +92,7 @@ def apply_rnnoise(waveform: torch.Tensor, sample_rate: int) -> torch.Tensor:
 
     denoised_frames = []
     for i in range(0, len(pcm16), frame_size):
-        frame = pcm16[i:i + frame_size]
+        frame = pcm16[i : i + frame_size]
         denoised_frame = _rnnoise.process_frame(frame)  # binding-specific
         denoised_frames.append(denoised_frame)
 
@@ -118,6 +123,7 @@ def apply_denoise(waveform: torch.Tensor, sample_rate: int) -> torch.Tensor:
 # Build test utterance list from the manifest (held-out test speakers only)
 # ---------------------------------------------------------------------------
 
+
 def load_test_utterances():
     import pandas as pd
 
@@ -131,16 +137,19 @@ def load_test_utterances():
         selected.append(speaker_rows.sample(n=n, random_state=42))
 
     result = pd.concat(selected)
-    return list(zip(result["global_speaker_id"], result["file_path"]))
+    return list(zip(result["global_speaker_id"], result["file_path"], strict=False))
 
 
 # ---------------------------------------------------------------------------
 # Main comparison loop
 # ---------------------------------------------------------------------------
 
+
 def main():
     test_utterances = load_test_utterances()
-    print(f"Testing {len(test_utterances)} utterances across {len(TEST_SPEAKERS)} speakers\n")
+    print(
+        f"Testing {len(test_utterances)} utterances across {len(TEST_SPEAKERS)} speakers\n"
+    )
 
     results = {"pre_emphasis": [], "denoise": [], "both": []}
     per_utterance_rows = []
@@ -171,21 +180,25 @@ def main():
         results["denoise"].append(sim_denoise)
         results["both"].append(sim_both)
 
-        per_utterance_rows.append({
-            "speaker": speaker_id,
-            "file_path": file_path,
-            "sim_pre_emphasis": sim_preemph,
-            "sim_denoise": sim_denoise,
-            "sim_both": sim_both,
-        })
+        per_utterance_rows.append(
+            {
+                "speaker": speaker_id,
+                "file_path": file_path,
+                "sim_pre_emphasis": sim_preemph,
+                "sim_denoise": sim_denoise,
+                "sim_both": sim_both,
+            }
+        )
 
-        print(f"  {speaker_id:16s} preemph={sim_preemph:.4f}  denoise={sim_denoise:.4f}  both={sim_both:.4f}")
+        print(
+            f"  {speaker_id:16s} preemph={sim_preemph:.4f}  denoise={sim_denoise:.4f}  both={sim_both:.4f}"
+        )
 
     print("\n--- Summary ---")
     for k, v in results.items():
         if not v:
             continue
-        print(f"{k:14s} mean={sum(v)/len(v):.4f}  min={min(v):.4f}  max={max(v):.4f}")
+        print(f"{k:14s} mean={sum(v) / len(v):.4f}  min={min(v):.4f}  max={max(v):.4f}")
 
     with open(OUTPUT_CSV, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=per_utterance_rows[0].keys())

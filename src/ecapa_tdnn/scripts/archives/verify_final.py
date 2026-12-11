@@ -14,8 +14,9 @@ Usage:
     python verify_final.py
 """
 
-import pandas as pd
 from pathlib import Path
+
+import pandas as pd
 
 ROOT = Path(__file__).parent.parent
 ORIGINAL_MANIFEST = ROOT / "manifests" / "combined_manifest_final.csv"
@@ -75,7 +76,9 @@ def main():
         combined_paths == set(orig[PATH_COL]),
     )
 
-    still_present = [s for s in HARDCODED_EXCLUDE_SUBSTRINGS if ready[PATH_COL].str.contains(s).any()]
+    still_present = [
+        s for s in HARDCODED_EXCLUDE_SUBSTRINGS if ready[PATH_COL].str.contains(s).any()
+    ]
     all_passed &= check(
         f"All 6 hardcoded corrupted files removed ({len(still_present)} still present)",
         len(still_present) == 0,
@@ -90,7 +93,9 @@ def main():
         return not (rule["min_sec"] <= row[DURATION_COL] <= rule["max_sec"])
 
     leftover = ready[ready.apply(out_of_bounds, axis=1)]
-    all_passed &= check(f"No leftover out-of-bounds files ({len(leftover)} found)", len(leftover) == 0)
+    all_passed &= check(
+        f"No leftover out-of-bounds files ({len(leftover)} found)", len(leftover) == 0
+    )
 
     orig["_dataset"] = orig[PATH_COL].apply(classify_dataset)
     print("\n=== Duration summary (hours) ===")
@@ -99,20 +104,26 @@ def main():
         after = ready[ready["_dataset"] == ds][DURATION_COL].sum() / 3600
         n_before = (orig["_dataset"] == ds).sum()
         n_after = (ready["_dataset"] == ds).sum()
-        print(f"{ds:10s}  before: {before:7.2f}h ({n_before} files)   after: {after:7.2f}h ({n_after} files)")
+        print(
+            f"{ds:10s}  before: {before:7.2f}h ({n_before} files)   after: {after:7.2f}h ({n_after} files)"
+        )
 
-    print(f"\n=== Overall ===")
+    print("\n=== Overall ===")
     print(f"Total files:    {len(orig)} -> {len(ready)}  ({len(excluded)} excluded)")
-    print(f"Total duration: {orig[DURATION_COL].sum()/3600:.2f}h -> {ready[DURATION_COL].sum()/3600:.2f}h")
+    print(
+        f"Total duration: {orig[DURATION_COL].sum() / 3600:.2f}h -> {ready[DURATION_COL].sum() / 3600:.2f}h"
+    )
 
     if "group" in ready.columns:
-        print(f"\n=== Group breakdown (ready manifest) ===")
+        print("\n=== Group breakdown (ready manifest) ===")
         for ds in ["torgo", "uaspeech"]:
             sub = ready[ready["_dataset"] == ds]
             print(f"\n{ds}:")
             print(sub.groupby("group")["global_speaker_id"].nunique().to_string())
 
-    print(f"\n{'ALL CHECKS PASSED' if all_passed else 'SOME CHECKS FAILED — review above'}")
+    print(
+        f"\n{'ALL CHECKS PASSED' if all_passed else 'SOME CHECKS FAILED — review above'}"
+    )
 
 
 if __name__ == "__main__":

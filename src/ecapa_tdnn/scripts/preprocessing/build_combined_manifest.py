@@ -73,5 +73,9 @@ trimmed_ua = pd.read_csv("manifests/combined_manifest_uaspeech_trimmed.csv")
 # Drop old UASpeech rows, replace with trimmed versions
 torgo_only = full[~full["file_path"].str.lower().str.contains("uaspeech")]
 final = pd.concat([torgo_only, trimmed_ua], ignore_index=True)
-final.to_csv("manifests/combined_manifest_final.csv", index=False)  # add manifests/ prefix
-print(f"TORGO rows: {len(torgo_only)}  |  UASpeech (trimmed) rows: {len(trimmed_ua)}  |  Total: {len(final)}")
+final.to_csv(
+    "manifests/combined_manifest_final.csv", index=False
+)  # add manifests/ prefix
+print(
+    f"TORGO rows: {len(torgo_only)}  |  UASpeech (trimmed) rows: {len(trimmed_ua)}  |  Total: {len(final)}"
+)

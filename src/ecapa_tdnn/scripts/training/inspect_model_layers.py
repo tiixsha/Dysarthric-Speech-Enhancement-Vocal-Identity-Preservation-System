@@ -15,7 +15,9 @@ for name, module in embedding_model.named_children():
     n_params = sum(p.numel() for p in module.parameters())
     print(f"{name:30s} {type(module).__name__:25s} params: {n_params:,}")
 
-print(f"\nTotal embedding_model params: {sum(p.numel() for p in embedding_model.parameters()):,}")
+print(
+    f"\nTotal embedding_model params: {sum(p.numel() for p in embedding_model.parameters()):,}"
+)
 
 print("\n=== All available modules in classifier.mods ===")
 for name in classifier.mods.keys():

@@ -48,3 +48,7 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Created `src/pipeline/orchestrator.py` (`SpeechEnhancementPipeline`) running `preprocessing -> features -> embedding -> restore -> vocode -> classify` with per-stage `timings_ms`.
   - Wired `src/acquisition_preprocessing/feature_extraction.py` to `common.mel.compute_log_mel` and `common.audio.ensure_float32_audio`, and updated the stale `MIN_SPEECH_PROB` docstring reference.
   - Added `tests/test_pipeline.py` covering shared Mel alignment, PCM roundtrips, and end-to-end WAV-to-WAV stub pipeline execution.
+- **Data Layout & Root-Runnable Scripts**:
+  - Created `src/common/config.py` (`ProjectPaths` / `PATHS` with `DYSARTHRIA_DATA_DIR` override) and added package `__init__.py` files under `src/ecapa_tdnn/scripts/`.
+  - Updated `src/ecapa_tdnn/main.py`, `train_ecapa.py`, `compute_eer_auc.py`, and `evaluate_finetuned_ecapa.py` to use package imports and `PATHS` so they run directly from the repo root (`python -m ...`).
+  - Added `docs/DATA.md` documenting the exact `data/` layout and fresh-clone reproduction steps, and updated `README.md`.

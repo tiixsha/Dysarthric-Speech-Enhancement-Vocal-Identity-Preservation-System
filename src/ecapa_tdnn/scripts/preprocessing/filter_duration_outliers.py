@@ -10,15 +10,16 @@ Usage:
     python filter_duration_outliers.py
 """
 
-import pandas as pd
 from pathlib import Path
+
+import pandas as pd
 
 # ---------------------------------------------------------------------------
 # CONFIG — adjust paths/columns to match your project
 # ---------------------------------------------------------------------------
-INPUT_MANIFEST = "manifests/combined_manifest.csv"          # your existing manifest
+INPUT_MANIFEST = "manifests/combined_manifest.csv"  # your existing manifest
 OUTPUT_MANIFEST = "manifests/combined_manifest_cleaned.csv"  # cleaned output
-EXCLUSION_LOG = "manifests/excluded_files_log.csv"           # audit trail
+EXCLUSION_LOG = "manifests/excluded_files_log.csv"  # audit trail
 
 DURATION_COL = "duration_sec"
 PATH_COL = "file_path"
@@ -62,11 +63,13 @@ def main():
         lambda p: any(sub in p for sub in HARDCODED_EXCLUDE_SUBSTRINGS)
     )
     for _, row in df[mask_hardcoded].iterrows():
-        exclusion_records.append({
-            PATH_COL: row[PATH_COL],
-            DURATION_COL: row[DURATION_COL],
-            "reason": "manually confirmed corrupted/placeholder segment",
-        })
+        exclusion_records.append(
+            {
+                PATH_COL: row[PATH_COL],
+                DURATION_COL: row[DURATION_COL],
+                "reason": "manually confirmed corrupted/placeholder segment",
+            }
+        )
 
     # --- Rule 2: dataset-aware duration bounds ---
     def out_of_bounds(row):
@@ -78,12 +81,14 @@ def main():
     mask_duration = df.apply(out_of_bounds, axis=1)
     for _, row in df[mask_duration & ~mask_hardcoded].iterrows():
         rule = RULES[row["_dataset"]]
-        exclusion_records.append({
-            PATH_COL: row[PATH_COL],
-            DURATION_COL: row[DURATION_COL],
-            "reason": f"duration outside [{rule['min_sec']}, {rule['max_sec']}]s "
-                      f"bound for {row['_dataset']}",
-        })
+        exclusion_records.append(
+            {
+                PATH_COL: row[PATH_COL],
+                DURATION_COL: row[DURATION_COL],
+                "reason": f"duration outside [{rule['min_sec']}, {rule['max_sec']}]s "
+                f"bound for {row['_dataset']}",
+            }
+        )
 
     # --- Combine masks and split ---
     exclude_mask = mask_hardcoded | mask_duration
@@ -100,7 +105,9 @@ def main():
     print(f"Excluded files:  {len(excluded_df)}")
     print(f"Remaining files: {len(cleaned_df)}")
     print(f"\nOriginal total duration:  {df[DURATION_COL].sum() / 3600:.2f} hours")
-    print(f"Cleaned total duration:   {cleaned_df[DURATION_COL].sum() / 3600:.2f} hours")
+    print(
+        f"Cleaned total duration:   {cleaned_df[DURATION_COL].sum() / 3600:.2f} hours"
+    )
     print(f"\nCleaned manifest saved to: {Path(OUTPUT_MANIFEST).resolve()}")
     print(f"Exclusion log saved to:    {Path(EXCLUSION_LOG).resolve()}")
 

@@ -23,22 +23,25 @@ Usage:
     python preprocess_audio.py
 """
 
+import sys
+from pathlib import Path
+
+import librosa
 import numpy as np
 import pandas as pd
-import soundfile as sf
-import sys
-print("PYTHON RUNNING THIS SCRIPT:", sys.executable)
-import librosa
 import pyloudnorm as pyln
-from pathlib import Path
+import soundfile as sf
 from tqdm import tqdm
 
+print("PYTHON RUNNING THIS SCRIPT:", sys.executable)
 
 # ---------------------------------------------------------------------------
 # CONFIG
 # ---------------------------------------------------------------------------
-INPUT_MANIFEST = "manifests/torgo_only_to_process.csv"     # output of filter_duration_outliers.py
-OUTPUT_DIR = "processed_audio"                        # where processed .wav files go
+INPUT_MANIFEST = (
+    "manifests/torgo_only_to_process.csv"  # output of filter_duration_outliers.py
+)
+OUTPUT_DIR = "processed_audio"  # where processed .wav files go
 OUTPUT_MANIFEST = "manifests/combined_manifest_processed.csv"
 PROCESSING_LOG = "manifests/audio_processing_log.csv"
 
@@ -46,8 +49,10 @@ PATH_COL = "file_path"
 DURATION_COL = "duration_sec"
 
 TARGET_SR = 16000
-TARGET_LUFS = -23.0          # broadcast-standard reference; adjust if your pipeline expects another value
-MIN_DURATION_SEC = 0.20      # safety-net floor; should already be enforced upstream
+TARGET_LUFS = (
+    -23.0
+)  # broadcast-standard reference; adjust if your pipeline expects another value
+MIN_DURATION_SEC = 0.20  # safety-net floor; should already be enforced upstream
 
 # Root directory your file_path values are relative to (adjust to your setup)
 DATA_ROOT = Path(".")
@@ -79,7 +84,9 @@ def process_file(src_path: Path, dst_path: Path):
     # --- Step 2: resample to target SR (only if different) ---
     if sr != TARGET_SR:
         try:
-            audio = librosa.resample(audio.astype(np.float32), orig_sr=sr, target_sr=TARGET_SR)
+            audio = librosa.resample(
+                audio.astype(np.float32), orig_sr=sr, target_sr=TARGET_SR
+            )
             sr = TARGET_SR
         except Exception as e:
             return {"status": "failed", "reason": f"resample failed: {e}"}
@@ -87,7 +94,10 @@ def process_file(src_path: Path, dst_path: Path):
     # --- Step 6: minimum duration check (safety net) ---
     duration = len(audio) / sr
     if duration < MIN_DURATION_SEC:
-        return {"status": "skipped", "reason": f"duration {duration:.3f}s below floor {MIN_DURATION_SEC}s"}
+        return {
+            "status": "skipped",
+            "reason": f"duration {duration:.3f}s below floor {MIN_DURATION_SEC}s",
+        }
 
     # --- Step 4: DC offset removal ---
     audio = audio - np.mean(audio)
@@ -100,7 +110,10 @@ def process_file(src_path: Path, dst_path: Path):
         if np.isfinite(current_loudness):
             audio = pyln.normalize.loudness(audio, current_loudness, TARGET_LUFS)
         else:
-            return {"status": "skipped", "reason": "near-silent audio, loudness undefined (-inf LUFS)"}
+            return {
+                "status": "skipped",
+                "reason": "near-silent audio, loudness undefined (-inf LUFS)",
+            }
     except Exception as e:
         return {"status": "failed", "reason": f"loudness normalization failed: {e}"}
 
@@ -156,7 +169,9 @@ def main():
     print(f"Processing log saved to:     {Path(PROCESSING_LOG).resolve()}")
 
     if "failed" in status_counts:
-        print(f"\n{status_counts['failed']} files failed — review {PROCESSING_LOG} before proceeding to the split.")
+        print(
+            f"\n{status_counts['failed']} files failed — review {PROCESSING_LOG} before proceeding to the split."
+        )
 
 
 if __name__ == "__main__":

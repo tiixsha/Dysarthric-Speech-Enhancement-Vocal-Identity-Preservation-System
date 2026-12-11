@@ -18,9 +18,10 @@ Usage:
 """
 
 from pathlib import Path
+
+import numpy as np
 import pandas as pd
 import soundfile as sf
-import numpy as np
 from tqdm import tqdm
 
 ROOT = Path(__file__).parent.parent
@@ -31,7 +32,9 @@ TRIM_LOG = ROOT / "manifests" / "uaspeech_trim_log.csv"
 
 SILENCE_THRESHOLD_DB = -40.0
 FRAME_MS = 30
-PAD_MS = 100          # keep a small buffer around detected speech, avoid clipping onsets/offsets
+PAD_MS = (
+    100  # keep a small buffer around detected speech, avoid clipping onsets/offsets
+)
 MIN_TRIMMED_DURATION_SEC = 0.20  # if trimming leaves less than this, flag as suspicious
 
 
@@ -58,7 +61,9 @@ def trim_silence(audio, sr):
     if n_frames == 0:
         return audio, 0.0  # too short to frame; leave as-is
 
-    energies = np.array([rms_db(audio[i * frame_len:(i + 1) * frame_len]) for i in range(n_frames)])
+    energies = np.array(
+        [rms_db(audio[i * frame_len : (i + 1) * frame_len]) for i in range(n_frames)]
+    )
     is_voiced = energies >= SILENCE_THRESHOLD_DB
 
     if not is_voiced.any():
@@ -110,8 +115,13 @@ def main():
         try:
             audio, sr = sf.read(str(src_path))
         except Exception as e:
-            records.append({"file_path": row["file_path"], "status": "failed",
-                             "reason": f"read error: {e}"})
+            records.append(
+                {
+                    "file_path": row["file_path"],
+                    "status": "failed",
+                    "reason": f"read error: {e}",
+                }
+            )
             continue
 
         if audio.ndim > 1:
@@ -122,25 +132,35 @@ def main():
         duration_after = len(trimmed) / sr
 
         if duration_after < MIN_TRIMMED_DURATION_SEC:
-            records.append({
-                "file_path": row["file_path"], "status": "flagged",
-                "reason": f"trimmed duration {duration_after:.3f}s below floor "
-                          f"({duration_before:.2f}s -> {duration_after:.2f}s, "
-                          f"silence_ratio={silence_ratio*100:.1f}%) — no real speech detected?",
-            })
+            records.append(
+                {
+                    "file_path": row["file_path"],
+                    "status": "flagged",
+                    "reason": f"trimmed duration {duration_after:.3f}s below floor "
+                    f"({duration_before:.2f}s -> {duration_after:.2f}s, "
+                    f"silence_ratio={silence_ratio * 100:.1f}%) — no real speech detected?",
+                }
+            )
             continue
 
         # Mirror directory structure under OUTPUT_DIR
         rel_path = Path(row["file_path"])
-        dst_path = OUTPUT_DIR / rel_path.name if rel_path.is_absolute() else OUTPUT_DIR / rel_path
+        dst_path = (
+            OUTPUT_DIR / rel_path.name
+            if rel_path.is_absolute()
+            else OUTPUT_DIR / rel_path
+        )
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         sf.write(str(dst_path), trimmed, sr, subtype="PCM_16")
 
-        records.append({
-            "file_path": row["file_path"], "status": "trimmed",
-            "reason": f"{duration_before:.2f}s -> {duration_after:.2f}s "
-                      f"(silence_ratio={silence_ratio*100:.1f}%)",
-        })
+        records.append(
+            {
+                "file_path": row["file_path"],
+                "status": "trimmed",
+                "reason": f"{duration_before:.2f}s -> {duration_after:.2f}s "
+                f"(silence_ratio={silence_ratio * 100:.1f}%)",
+            }
+        )
 
         new_row = row.copy()
         new_row["file_path"] = str(dst_path)
@@ -160,7 +180,9 @@ def main():
 
     if "flagged" in log_df["status"].values:
         n_flagged = (log_df["status"] == "flagged").sum()
-        print(f"\n{n_flagged} files flagged as having no real detectable speech — review {TRIM_LOG.name}")
+        print(
+            f"\n{n_flagged} files flagged as having no real detectable speech — review {TRIM_LOG.name}"
+        )
 
 
 if __name__ == "__main__":

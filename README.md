@@ -97,12 +97,12 @@ uvicorn acquisition_preprocessing.server:app --host 0.0.0.0 --port 8000
 
 ### 4. ECAPA-TDNN Fine-Tuning & Evaluation
 
-Dataset scripts expect `data/ecapa/` as the working directory:
+All ECAPA-TDNN scripts run directly from the repo root using `src/common/config.py` (set `DYSARTHRIA_DATA_DIR` to override `data/`):
 
 ```powershell
-cd data/ecapa
-..\..\.venv\Scripts\python.exe ..\..\src\ecapa_tdnn\scripts\training\train_ecapa.py
-..\..\.venv\Scripts\python.exe ..\..\src\ecapa_tdnn\scripts\evaluation\evaluate_finetuned_ecapa.py
+python -m ecapa_tdnn.scripts.training.train_ecapa
+python -m ecapa_tdnn.scripts.evaluation.compute_eer_auc
+python -m ecapa_tdnn.scripts.evaluation.evaluate_finetuned_ecapa
 ```
 
 ### 5. Generate VITS Digital Twin Targets

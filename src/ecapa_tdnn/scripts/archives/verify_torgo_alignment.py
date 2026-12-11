@@ -1,7 +1,8 @@
+import random
 from pathlib import Path
+
 import pandas as pd
 import soundfile as sf
-import random
 
 ROOT = Path(__file__).parent.parent
 manifest_path = ROOT / "manifests" / "torgo_manifest.csv"
@@ -34,8 +35,12 @@ for idx in sample_idx:
         mismatches.append(idx)
 
     print(f"[{idx}] {file_path.name}")
-    print(f"      speaker={row['global_speaker_id']}  transcription=\"{row['transcription']}\"")
-    print(f"      manifest_duration={manifest_duration:.3f}s  actual_duration={actual_duration:.3f}s  diff={diff:.3f}s  [{status}]\n")
+    print(
+        f'      speaker={row["global_speaker_id"]}  transcription="{row["transcription"]}"'
+    )
+    print(
+        f"      manifest_duration={manifest_duration:.3f}s  actual_duration={actual_duration:.3f}s  diff={diff:.3f}s  [{status}]\n"
+    )
 
 print("=" * 50)
 if mismatches:

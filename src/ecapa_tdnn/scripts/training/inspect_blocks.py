@@ -15,5 +15,7 @@ for i, block in enumerate(blocks):
     n_params = sum(p.numel() for p in block.parameters())
     print(f"blocks[{i}]: {type(block).__name__:20s} params: {n_params:,}")
 
-print("\n=== classifier module (VoxCeleb's original head - NOT reusable for our speakers) ===")
+print(
+    "\n=== classifier module (VoxCeleb's original head - NOT reusable for our speakers) ==="
+)
 print(classifier.mods.classifier)

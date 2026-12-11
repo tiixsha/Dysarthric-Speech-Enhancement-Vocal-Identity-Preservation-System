@@ -1,6 +1,7 @@
-from datasets import load_dataset, Audio
 from pathlib import Path
+
 import pandas as pd
+from datasets import Audio, load_dataset
 
 print("Downloading/loading abnerh/TORGO-database from Hugging Face...")
 dataset = load_dataset("abnerh/TORGO-database")
@@ -26,18 +27,20 @@ for i, item in enumerate(train):
 
     if audio_info["bytes"] is not None:
         with open(out_path, "wb") as f:
-            f.write(audio_info["bytes"])   # real wav file, fully playable, disk-based
+            f.write(audio_info["bytes"])  # real wav file, fully playable, disk-based
     else:
         print(f"Warning: no bytes for row {i}, path was {audio_info['path']}")
         continue
 
-    rows.append({
-        "file_path": str(out_path),
-        "transcription": item["transcription"],
-        "speech_status": item["speech_status"],
-        "gender": item["gender"],
-        "duration_sec": item["duration"],
-    })
+    rows.append(
+        {
+            "file_path": str(out_path),
+            "transcription": item["transcription"],
+            "speech_status": item["speech_status"],
+            "gender": item["gender"],
+            "duration_sec": item["duration"],
+        }
+    )
 
     if i % 2000 == 0:
         print(f"  {i}/{len(train)} extracted...")

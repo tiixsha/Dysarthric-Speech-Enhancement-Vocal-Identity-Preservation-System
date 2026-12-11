@@ -1,21 +1,27 @@
 # build_true_final.py
-import pandas as pd
 import re
+
+import pandas as pd
 
 allp = pd.read_csv("manifests/combined_manifest_all_processed.csv")
 exclusions = pd.read_csv("manifests/final_exclusion_log.csv")
 
+
 def extract_torgo_stem(path):
-    m = re.search(r'(torgo_hf_\d+)', path)
+    m = re.search(r"(torgo_hf_\d+)", path)
     return m.group(1) if m else None
 
+
 excl_torgo_stems = set(
-    exclusions[exclusions["file_path"].str.contains("torgo_hf")]["file_path"]
-    .apply(extract_torgo_stem)
+    exclusions[exclusions["file_path"].str.contains("torgo_hf")]["file_path"].apply(
+        extract_torgo_stem
+    )
 )
 print(f"TORGO stems to exclude: {excl_torgo_stems}")
 
-allp["stem"] = allp["file_path"].apply(lambda p: extract_torgo_stem(p) if "torgo" in p else None)
+allp["stem"] = allp["file_path"].apply(
+    lambda p: extract_torgo_stem(p) if "torgo" in p else None
+)
 before = len(allp)
 final = allp[~allp["stem"].isin(excl_torgo_stems)].drop(columns=["stem"])
 print(f"Dropped {before - len(final)} TORGO rows (should be 2)")
