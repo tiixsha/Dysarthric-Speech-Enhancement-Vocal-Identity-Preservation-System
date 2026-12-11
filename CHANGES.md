@@ -55,3 +55,7 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
 - **Evaluation Harness & Baselines**:
   - Created `src/evaluation/metrics.py` (`word_error_rate`, `cosine_similarity`, `compute_mcd_dtw`, `compute_pesq`, `summarize_latencies`, `WhisperASR`) and `src/evaluation/run.py` (`python -m evaluation.run`).
   - Added `tests/test_evaluation.py` and `pesq>=0.0.4` in `requirements.txt`.
+- **Control-to-Dysarthric VC Targets**:
+  - Added `src/vits_digital_twin/vc_targets.py` (`build_control_dysarthric_pairs`, `generate_vc_targets`) matching `4,418 / 4,484` (98.5%) transcribed TORGO dysarthric utterances with gender-matched control speakers (`FC01–03`, `MC01–04`) reading the exact same prompt, converted via FreeVC (`freevc24`) and scored with fine-tuned ECAPA-TDNN.
+  - Added `tests/test_vc_targets.py` (`12 passed` across `pytest tests/ -v`, `ruff check` 0 errors).
+  - 10-pair smoke test results: **Mean SECS = `0.2263`** (vs. `0.1198` YourTTS), **Mean duration = `3.91 s`** (vs. `4.11 s` dysarthric, compared to `1.63 s` YourTTS).
