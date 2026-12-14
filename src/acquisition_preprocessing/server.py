@@ -41,7 +41,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from scipy.signal import resample_poly
 
-from acquisition_preprocessing.preprocessing import run_pipeline, PIPELINE_SAMPLE_RATE
+from acquisition_preprocessing.preprocessing import PIPELINE_SAMPLE_RATE, run_pipeline
 
 # ---------------------------------------------------------------------------
 # Configuration constants
@@ -52,8 +52,8 @@ TARGET_SR = PIPELINE_SAMPLE_RATE
 
 # webrtcvad only accepts 10/20/30ms frames.
 FRAME_MS = 30
-FRAME_SAMPLES = int(TARGET_SR * FRAME_MS / 1000)   # 480 samples
-FRAME_BYTES = FRAME_SAMPLES * 2                    # 16-bit -> 2 bytes/sample
+FRAME_SAMPLES = int(TARGET_SR * FRAME_MS / 1000)  # 480 samples
+FRAME_BYTES = FRAME_SAMPLES * 2  # 16-bit -> 2 bytes/sample
 
 # VAD aggressiveness for the live trigger (0 = most permissive, 3 = most strict).
 VAD_MODE = 1
@@ -119,7 +119,6 @@ async def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
-
 # ---------------------------------------------------------------------------
 # Resampling helper (P1: native mic rate -> 16kHz pipeline rate)
 # ---------------------------------------------------------------------------
@@ -140,8 +139,10 @@ class VoiceSegmenter:
     def __init__(self, on_utterance_saved, on_frame_label):
         self.vad = webrtcvad.Vad(VAD_MODE)
         self.pcm_buffer = bytearray()
-        self.ring_buffer = []          # (frame_bytes, is_speech), used for trigger/hangover decisions
-        self.pre_roll = deque(maxlen=NUM_PRE_ROLL_FRAMES)   # raw frames, independent of VAD label
+        self.ring_buffer = []  # (frame_bytes, is_speech), used for trigger/hangover decisions
+        self.pre_roll = deque(
+            maxlen=NUM_PRE_ROLL_FRAMES
+        )  # raw frames, independent of VAD label
         self.triggered = False
         self.voiced_frames = []
         self.on_utterance_saved = on_utterance_saved
@@ -202,7 +203,12 @@ class VoiceSegmenter:
 
             # Reject utterances that are too short to be a real word or phrase.
             if duration_ms < MIN_UTTERANCE_MS:
-                sf.write(str(REJECTED_DIR / base_name), raw_int16, TARGET_SR, subtype="PCM_16")
+                sf.write(
+                    str(REJECTED_DIR / base_name),
+                    raw_int16,
+                    TARGET_SR,
+                    subtype="PCM_16",
+                )
                 self.voiced_frames = []
                 self.ring_buffer = []
                 self.triggered = False
@@ -215,7 +221,10 @@ class VoiceSegmenter:
             if n_frames > 0:
                 voiced_count = sum(
                     quality_vad.is_speech(
-                        raw_int16[i * FRAME_SAMPLES:(i + 1) * FRAME_SAMPLES].tobytes(), TARGET_SR
+                        raw_int16[
+                            i * FRAME_SAMPLES : (i + 1) * FRAME_SAMPLES
+                        ].tobytes(),
+                        TARGET_SR,
                     )
                     for i in range(n_frames)
                 )
@@ -224,7 +233,12 @@ class VoiceSegmenter:
                 voiced_ratio = 0.0
 
             if voiced_ratio < QUALITY_VOICED_RATIO_MIN:
-                sf.write(str(REJECTED_DIR / base_name), raw_int16, TARGET_SR, subtype="PCM_16")
+                sf.write(
+                    str(REJECTED_DIR / base_name),
+                    raw_int16,
+                    TARGET_SR,
+                    subtype="PCM_16",
+                )
                 self.voiced_frames = []
                 self.ring_buffer = []
                 self.triggered = False
@@ -270,28 +284,41 @@ class VoiceSegmenter:
 async def ws_endpoint(websocket: WebSocket):
     await websocket.accept()
 
-    session_waveform = []     # full 16kHz float32 stream, for the end-of-session plot
-    session_labels = []       # (t_ms, is_speech) per 30ms frame
+    session_waveform = []  # full 16kHz float32 stream, for the end-of-session plot
+    session_labels = []  # (t_ms, is_speech) per 30ms frame
     orig_sr_holder = {"sr": None}
 
     def on_frame_label(is_speech, t_ms):
         session_labels.append((t_ms, int(is_speech)))
-        asyncio.create_task(websocket.send_text(json.dumps({
-            "type": "vad", "label": int(is_speech), "t_ms": t_ms
-        })))
+        asyncio.create_task(
+            websocket.send_text(
+                json.dumps({"type": "vad", "label": int(is_speech), "t_ms": t_ms})
+            )
+        )
 
-    def on_utterance_saved(filename, duration_ms, p2_latency_ms,
-                            measured_lufs, used_bs1770_gating,
-                            rnnoise_mean_speech_prob):
-        asyncio.create_task(websocket.send_text(json.dumps({
-            "type": "utterance_saved",
-            "filename": filename,
-            "duration_ms": duration_ms,
-            "p2_latency_ms": round(p2_latency_ms, 1),
-            "measured_lufs": measured_lufs,
-            "used_bs1770_gating": used_bs1770_gating,
-            "rnnoise_mean_speech_prob": rnnoise_mean_speech_prob,
-        })))
+    def on_utterance_saved(
+        filename,
+        duration_ms,
+        p2_latency_ms,
+        measured_lufs,
+        used_bs1770_gating,
+        rnnoise_mean_speech_prob,
+    ):
+        asyncio.create_task(
+            websocket.send_text(
+                json.dumps(
+                    {
+                        "type": "utterance_saved",
+                        "filename": filename,
+                        "duration_ms": duration_ms,
+                        "p2_latency_ms": round(p2_latency_ms, 1),
+                        "measured_lufs": measured_lufs,
+                        "used_bs1770_gating": used_bs1770_gating,
+                        "rnnoise_mean_speech_prob": rnnoise_mean_speech_prob,
+                    }
+                )
+            )
+        )
 
     segmenter = VoiceSegmenter(on_utterance_saved, on_frame_label)
     level_state = {"last_sent": 0.0}
@@ -304,41 +331,55 @@ async def ws_endpoint(websocket: WebSocket):
                 data = json.loads(message["text"])
                 if data.get("type") == "config":
                     orig_sr_holder["sr"] = int(data["sampleRate"])
-                    await websocket.send_text(json.dumps({
-                        "type": "info",
-                        "message": f"Server ready. Native SR={orig_sr_holder['sr']} -> resampling to {TARGET_SR} Hz "
-                                   f"(P1 gating + P2 preprocessing run per utterance)"
-                    }))
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "info",
+                                "message": f"Server ready. Native SR={orig_sr_holder['sr']} -> resampling to {TARGET_SR} Hz "
+                                f"(P1 gating + P2 preprocessing run per utterance)",
+                            }
+                        )
+                    )
                 elif data.get("type") == "stop":
                     segmenter.flush()
                     if session_waveform:
                         full = np.concatenate(session_waveform)
                         plot_name = save_session_plot(full, session_labels)
-                        await websocket.send_text(json.dumps({
-                            "type": "plot_saved", "filename": plot_name
-                        }))
-                    await websocket.send_text(json.dumps({
-                        "type": "session_summary",
-                        "utterances": segmenter.utterance_count,
-                        "total_speech_ms": segmenter.total_speech_ms
-                    }))
+                        await websocket.send_text(
+                            json.dumps({"type": "plot_saved", "filename": plot_name})
+                        )
+                    await websocket.send_text(
+                        json.dumps(
+                            {
+                                "type": "session_summary",
+                                "utterances": segmenter.utterance_count,
+                                "total_speech_ms": segmenter.total_speech_ms,
+                            }
+                        )
+                    )
 
             elif "bytes" in message and message["bytes"] is not None:
                 if orig_sr_holder["sr"] is None:
                     continue  # ignore audio until config received
                 raw = message["bytes"]
-                int16_arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                int16_arr = (
+                    np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                )
 
                 # Live level meter, throttled to ~10/sec.
                 now = time.time()
                 if now - level_state["last_sent"] > 0.1:
-                    rms = float(np.sqrt(np.mean(int16_arr ** 2))) if len(int16_arr) else 0.0
+                    rms = (
+                        float(np.sqrt(np.mean(int16_arr**2))) if len(int16_arr) else 0.0
+                    )
                     level_state["last_sent"] = now
                     await websocket.send_text(json.dumps({"type": "level", "rms": rms}))
 
                 resampled = resample_to_target(int16_arr, orig_sr_holder["sr"])
                 session_waveform.append(resampled)
-                pcm16 = np.clip(resampled * 32767, -32768, 32767).astype(np.int16).tobytes()
+                pcm16 = (
+                    np.clip(resampled * 32767, -32768, 32767).astype(np.int16).tobytes()
+                )
                 segmenter.feed_resampled_int16_bytes(pcm16)
 
     except WebSocketDisconnect:
@@ -347,6 +388,7 @@ async def ws_endpoint(websocket: WebSocket):
 
 def save_session_plot(waveform: np.ndarray, labels) -> str:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 

@@ -28,9 +28,12 @@ from dataclasses import dataclass
 
 import numpy as np
 import pyloudnorm as pyln
-from scipy.signal import lfilter, resample_poly, stft, istft
+from scipy.signal import istft, lfilter, resample_poly, stft
 
-from acquisition_preprocessing.rnnoise_backend import RNNoiseDenoiser, RNNOISE_SAMPLE_RATE
+from acquisition_preprocessing.rnnoise_backend import (
+    RNNOISE_SAMPLE_RATE,
+    RNNoiseDenoiser,
+)
 
 PIPELINE_SAMPLE_RATE = 16000
 TARGET_LUFS = -23.0
@@ -52,12 +55,13 @@ WIENER_GAIN_FLOOR = 0.3
 @dataclass
 class PreprocessingReport:
     """Per-utterance numbers for logging/QA."""
+
     input_duration_s: float
     dc_offset_removed: float
-    measured_loudness_lufs: float | None       # pre-step-3 measurement
-    used_bs1770_gating: bool                   # False if it fell back to RMS
-    rnnoise_mean_speech_prob: float             # RNNoise's own confidence, averaged
-    final_loudness_lufs: float | None          # actual loudness of what's returned
+    measured_loudness_lufs: float | None  # pre-step-3 measurement
+    used_bs1770_gating: bool  # False if it fell back to RMS
+    rnnoise_mean_speech_prob: float  # RNNoise's own confidence, averaged
+    final_loudness_lufs: float | None  # actual loudness of what's returned
     final_used_bs1770_gating: bool
 
 
@@ -67,7 +71,9 @@ def remove_dc_offset(pcm_float: np.ndarray) -> tuple[np.ndarray, float]:
     return pcm_float - offset, offset
 
 
-def pre_emphasis(pcm_float: np.ndarray, alpha: float = PRE_EMPHASIS_ALPHA) -> np.ndarray:
+def pre_emphasis(
+    pcm_float: np.ndarray, alpha: float = PRE_EMPHASIS_ALPHA
+) -> np.ndarray:
     """
     Step 2: first-order high-pass, H(z) = 1 - alpha*z^-1.
 
@@ -81,7 +87,9 @@ def pre_emphasis(pcm_float: np.ndarray, alpha: float = PRE_EMPHASIS_ALPHA) -> np
 
 
 def normalize_loudness(
-    pcm_float: np.ndarray, sample_rate: int = PIPELINE_SAMPLE_RATE, target_lufs: float = TARGET_LUFS
+    pcm_float: np.ndarray,
+    sample_rate: int = PIPELINE_SAMPLE_RATE,
+    target_lufs: float = TARGET_LUFS,
 ) -> tuple[np.ndarray, float | None, bool]:
     """
     Normalize to target_lufs via BS.1770 (pyloudnorm), measured over
@@ -107,7 +115,9 @@ def normalize_loudness(
     return normalized, None, False
 
 
-def reduce_noise_rnnoise(pcm_float: np.ndarray, sample_rate: int = PIPELINE_SAMPLE_RATE) -> tuple[np.ndarray, float]:
+def reduce_noise_rnnoise(
+    pcm_float: np.ndarray, sample_rate: int = PIPELINE_SAMPLE_RATE
+) -> tuple[np.ndarray, float]:
     """
     Step 4: RNNoise denoising, blended against the dry signal by
     RNNoise's own per-frame confidence.
@@ -141,11 +151,17 @@ def reduce_noise_rnnoise(pcm_float: np.ndarray, sample_rate: int = PIPELINE_SAMP
 
     # One confidence value per 480-sample (10ms) RNNoise frame,
     # expanded out to per-sample so we can blend directly.
-    frame_size = len(dry_float_48k) // len(speech_probs) if len(speech_probs) else len(dry_float_48k)
+    frame_size = (
+        len(dry_float_48k) // len(speech_probs)
+        if len(speech_probs)
+        else len(dry_float_48k)
+    )
     wet_weight_per_frame = MIN_WET + (1.0 - MIN_WET) * speech_probs
     wet_weight = np.repeat(wet_weight_per_frame, frame_size)
     if len(wet_weight) < len(dry_float_48k):
-        wet_weight = np.pad(wet_weight, (0, len(dry_float_48k) - len(wet_weight)), mode="edge")
+        wet_weight = np.pad(
+            wet_weight, (0, len(dry_float_48k) - len(wet_weight)), mode="edge"
+        )
     wet_weight = wet_weight[: len(dry_float_48k)]
 
     denoised_float_48k = wet_weight * wet_float_48k + (1.0 - wet_weight) * dry_float_48k
@@ -159,7 +175,9 @@ def reduce_noise_rnnoise(pcm_float: np.ndarray, sample_rate: int = PIPELINE_SAMP
     elif len(down) < len(pcm_float):
         down = np.pad(down, (0, len(pcm_float) - len(down)))
 
-    mean_speech_prob = float(np.mean(speech_probs)) if len(speech_probs) else float("nan")
+    mean_speech_prob = (
+        float(np.mean(speech_probs)) if len(speech_probs) else float("nan")
+    )
     return down, mean_speech_prob
 
 
@@ -190,7 +208,9 @@ def wiener_filter(
     f, t, Z = stft(pcm_float, fs=sample_rate, nperseg=nperseg, noverlap=noverlap)
     power = np.abs(Z) ** 2
 
-    noise_frames = max(1, int((noise_estimate_ms / 1000.0) * sample_rate / (nperseg - noverlap)))
+    noise_frames = max(
+        1, int((noise_estimate_ms / 1000.0) * sample_rate / (nperseg - noverlap))
+    )
     noise_frames = min(noise_frames, power.shape[1])
     noise_psd = np.mean(power[:, :noise_frames], axis=1, keepdims=True)
 
@@ -200,7 +220,9 @@ def wiener_filter(
 
     for k in range(power.shape[1]):
         post_snr = power[:, k : k + 1] / (noise_psd + 1e-12)
-        prior_snr = alpha_dd * (gain_prev ** 2) * post_snr + (1 - alpha_dd) * np.maximum(post_snr - 1, 0)
+        prior_snr = alpha_dd * (gain_prev**2) * post_snr + (1 - alpha_dd) * np.maximum(
+            post_snr - 1, 0
+        )
         gain = prior_snr / (1 + prior_snr)
         gain = np.maximum(gain, gain_floor)
         gains[:, k : k + 1] = gain

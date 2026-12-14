@@ -50,6 +50,8 @@ known-first-party = [
     "common",
     "ecapa_tdnn",
     "evaluation",
+    "intent_classifier",
     "pipeline",
     "vits_digital_twin",
+    "vocoder",
 ]

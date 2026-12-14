@@ -59,3 +59,12 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Added `src/vits_digital_twin/vc_targets.py` (`build_control_dysarthric_pairs`, `generate_vc_targets`) matching `4,418 / 4,484` (98.5%) transcribed TORGO dysarthric utterances with gender-matched control speakers (`FC01–03`, `MC01–04`) reading the exact same prompt, converted via FreeVC (`freevc24`) and scored with fine-tuned ECAPA-TDNN.
   - Added `tests/test_vc_targets.py` (`12 passed` across `pytest tests/ -v`, `ruff check` 0 errors).
   - 10-pair smoke test results: **Mean SECS = `0.2263`** (vs. `0.1198` YourTTS), **Mean duration = `3.91 s`** (vs. `4.11 s` dysarthric, compared to `1.63 s` YourTTS).
+- **HiFi-GAN Neural Vocoder (`src/vocoder/`)**:
+  - Added `src/vocoder/hifigan.py` (`HiFiGANVocoder` wrapping `speechbrain/tts-hifigan-libritts-16kHz` behind `NeuralVocoder`), `src/vocoder/evaluate_copy_synthesis.py`, and `tests/test_vocoder.py`.
+  - Added `vocoder_dir`, `vocoder_pretrained_dir`, and `vocoder_checkpoint_path` to `src/common/config.py`.
+  - Verified `common.mel.compute_log_mel` matches SpeechBrain `mel_spectogram` (`mean -5.199` vs `-5.197`, `std 1.331` vs `1.330`).
+  - TORGO Test copy-synthesis (`n=20`): HiFi-GAN achieved `SECS = 0.8596`, `p50 = 140.10 ms` (2.5× faster than Griffin-Lim `353.04 ms`), `MCD = 60.316 dB`, `PESQ = 2.266` (`ruff check` 0 errors, `14 passed` in `pytest`).
+- **Emergency Intent Dataset & BiLSTM Classifier (`src/intent_classifier/`)**:
+  - Created `src/intent_classifier/model.py` (`BiLSTMIntentNet`: 2-layer BiLSTM 256/dir + Temporal Attention Pooling + 11-class head; `BiLSTMIntentClassifier` with `0.85` default emergency threshold and `0.70` safety threshold for `"Cannot Breathe"`).
+  - Created `src/intent_classifier/build_dataset.py` (multi-speaker YourTTS synthesis for 10 emergency classes + speaker-disjoint `'none'` distractors from TORGO/UA-Speech + SNR noise augmentation), `train.py`, and `evaluate.py` (including `--through-vocoder` evaluation).
+  - Added `intent_dir`, `intent_manifest`, `intent_checkpoint_path` to `src/common/config.py` and `tests/test_intent_classifier.py`.

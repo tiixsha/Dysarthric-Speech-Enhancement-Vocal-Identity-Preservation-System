@@ -107,7 +107,7 @@ def generate_targets(
     cos = torch.nn.CosineSimilarity(dim=0)
 
     records = []
-    for idx, row in tqdm(df.iterrows(), total=len(df), desc="Generating VITS targets"):
+    for _idx, row in tqdm(df.iterrows(), total=len(df), desc="Generating VITS targets"):
         spk = str(row["global_speaker_id"])
         dys_path = resolve_ecapa_audio_path(str(row["file_path"]), ecapa_data_root)
         ref_path = speaker_refs[spk]

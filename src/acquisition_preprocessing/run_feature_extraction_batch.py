@@ -14,12 +14,18 @@ from pathlib import Path
 
 import numpy as np
 
-from acquisition_preprocessing.feature_extraction import load_utterance, extract_features, route_features
+from acquisition_preprocessing.feature_extraction import (
+    extract_features,
+    load_utterance,
+    route_features,
+)
 
 
 def main():
     if len(sys.argv) != 2:
-        print("Usage: python run_feature_extraction_batch.py <path_to_captured_utterances_dir>")
+        print(
+            "Usage: python run_feature_extraction_batch.py <path_to_captured_utterances_dir>"
+        )
         sys.exit(1)
 
     base_dir = Path(sys.argv[1])
@@ -42,7 +48,7 @@ def main():
         try:
             audio = load_utterance(str(wav_path))
             bundle = extract_features(audio)
-            routed = route_features(bundle)
+            route_features(bundle)
 
             np.savez(
                 out_path,

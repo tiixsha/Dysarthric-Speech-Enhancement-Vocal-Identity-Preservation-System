@@ -63,5 +63,29 @@ class ProjectPaths:
     def vits_manifest(self) -> Path:
         return self.vits_dir / "manifests" / "parallel_torgo_manifest.csv"
 
+    @property
+    def vocoder_dir(self) -> Path:
+        return self.data_dir / "vocoder"
+
+    @property
+    def vocoder_pretrained_dir(self) -> Path:
+        return self.vocoder_dir / "pretrained_models" / "tts-hifigan-libritts-16kHz"
+
+    @property
+    def vocoder_checkpoint_path(self) -> Path:
+        return self.vocoder_dir / "checkpoints" / "hifigan_finetuned_best.pt"
+
+    @property
+    def intent_dir(self) -> Path:
+        return self.data_dir / "intent"
+
+    @property
+    def intent_manifest(self) -> Path:
+        return self.intent_dir / "manifests" / "intent_manifest.csv"
+
+    @property
+    def intent_checkpoint_path(self) -> Path:
+        return self.intent_dir / "checkpoints" / "bilstm_intent_best.pt"
+
 
 PATHS = ProjectPaths.from_env()

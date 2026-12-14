@@ -22,7 +22,6 @@ in preprocessing.py, not here -- this module only wraps the native
 48 kHz frame-by-frame denoising call.
 """
 
-import ctypes
 import importlib.util
 import os
 
@@ -45,8 +44,8 @@ _spec = importlib.util.spec_from_file_location("_rnnoise_native", _MODULE_PATH)
 _native = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_native)
 
-RNNOISE_SAMPLE_RATE = _native.SAMPLE_RATE   # 48000, fixed by the library
-RNNOISE_FRAME_SIZE = _native.FRAME_SIZE     # samples per frame at 48 kHz
+RNNOISE_SAMPLE_RATE = _native.SAMPLE_RATE  # 48000, fixed by the library
+RNNOISE_FRAME_SIZE = _native.FRAME_SIZE  # samples per frame at 48 kHz
 
 
 class RNNoiseDenoiser:
