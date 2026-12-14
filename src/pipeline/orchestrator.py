@@ -117,9 +117,33 @@ def main() -> None:
     parser.add_argument("input_wav", type=Path)
     parser.add_argument("output_wav", type=Path)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument(
+        "--vocoder-checkpoint",
+        type=Path,
+        default=None,
+        help="Trained HiFi-GAN generator (.pt); omit to use the Griffin-Lim stub.",
+    )
+    parser.add_argument(
+        "--ecapa",
+        action="store_true",
+        help="Use the fine-tuned ECAPA-TDNN encoder instead of the stub embedding.",
+    )
     args = parser.parse_args()
 
-    pipeline = SpeechEnhancementPipeline(device=args.device)
+    vocoder = None
+    if args.vocoder_checkpoint is not None:
+        from hifigan_vocoder import HiFiGANVocoder
+
+        vocoder = HiFiGANVocoder(args.vocoder_checkpoint, device=args.device)
+    encoder = None
+    if args.ecapa:
+        from common.speaker import ECAPASpeakerEncoder
+
+        encoder = ECAPASpeakerEncoder(device=args.device)
+
+    pipeline = SpeechEnhancementPipeline(
+        speaker_encoder=encoder, vocoder=vocoder, device=args.device
+    )
     result = pipeline.run_wav(args.input_wav, args.output_wav)
     print(f"Saved enhanced audio to {args.output_wav}")
     print(

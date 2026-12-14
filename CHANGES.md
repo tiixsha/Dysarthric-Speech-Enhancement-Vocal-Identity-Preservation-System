@@ -59,3 +59,9 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Added `src/vits_digital_twin/vc_targets.py` (`build_control_dysarthric_pairs`, `generate_vc_targets`) matching `4,418 / 4,484` (98.5%) transcribed TORGO dysarthric utterances with gender-matched control speakers (`FC01–03`, `MC01–04`) reading the exact same prompt, converted via FreeVC (`freevc24`) and scored with fine-tuned ECAPA-TDNN.
   - Added `tests/test_vc_targets.py` (`12 passed` across `pytest tests/ -v`, `ruff check` 0 errors).
   - 10-pair smoke test results: **Mean SECS = `0.2263`** (vs. `0.1198` YourTTS), **Mean duration = `3.91 s`** (vs. `4.11 s` dysarthric, compared to `1.63 s` YourTTS).
+
+- **Step 5 — HiFi-GAN Neural Vocoder (`src/hifigan_vocoder/`)**:
+  - Added a speaker-conditioned HiFi-GAN (FiLM in the input stem and every residual block; MPD + MSD discriminators) with `mobile` (1.1 M params) and `v1` (14.7 M params) variants, plus `train`, `prepare_data`, `inference` (full + chunked streaming) and ONNX `export` entry points.
+  - `HiFiGANVocoder.vocode(log_mel, speaker_embedding)` implements the `common.interfaces.NeuralVocoder` protocol and replaces `StubVocoder`; `pipeline.orchestrator` gained `--vocoder-checkpoint` and `--ecapa`.
+  - `hifigan_vocoder.mel_torch.log_mel_torch` is a differentiable copy of `common.mel.compute_log_mel` (max abs difference ~5e-6, enforced by `tests/test_hifigan_vocoder.py`). The vocoder takes all audio/mel parameters from `common.mel.MEL_CONFIG`.
+  - Added `ProjectPaths.vocoder_*` properties and the `data/vocoder/` layout.

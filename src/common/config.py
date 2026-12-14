@@ -63,5 +63,33 @@ class ProjectPaths:
     def vits_manifest(self) -> Path:
         return self.vits_dir / "manifests" / "parallel_torgo_manifest.csv"
 
+    @property
+    def vocoder_dir(self) -> Path:
+        return self.data_dir / "vocoder"
+
+    @property
+    def vocoder_wavs_dir(self) -> Path:
+        return self.vocoder_dir / "wavs"
+
+    @property
+    def vocoder_embeddings_dir(self) -> Path:
+        return self.vocoder_dir / "embeddings"
+
+    @property
+    def vocoder_filelists_dir(self) -> Path:
+        return self.vocoder_dir / "filelists"
+
+    @property
+    def vocoder_pred_mels_dir(self) -> Path:
+        return self.vocoder_dir / "pred_mels"
+
+    @property
+    def vocoder_checkpoints_dir(self) -> Path:
+        return self.vocoder_dir / "checkpoints"
+
+    @property
+    def vocoder_generator_path(self) -> Path:
+        return self.vocoder_checkpoints_dir / "generator_latest.pt"
+
 
 PATHS = ProjectPaths.from_env()
