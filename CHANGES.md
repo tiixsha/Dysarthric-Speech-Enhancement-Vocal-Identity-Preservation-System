@@ -79,3 +79,4 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Speaker-disjoint `test` split (`n = 355`):
     - **Direct MFCC**: `89%` accuracy, **`0.8360` Macro Emergency Recall** (`Emergency`: `1.00`, `Hospital`: `1.00`, `Call Family`: `0.95`, `Ambulance`: `0.90`, `Cannot Breathe`: `0.85`).
     - **Through HiFi-GAN Vocoder**: `86%` accuracy, **`0.7770` Macro Emergency Recall** (`none` precision `1.00`, recall `0.99`).
+- **Dataset Directory Rename**: Renamed `data/ecapa/` to `data/corpora/` to reflect shared use across ECAPA-TDNN, VITS/FreeVC, Speech Restoration, HiFi-GAN, and Evaluation; updated `src/common/config.py`, `src/common/speaker.py`, `src/vits_digital_twin/generate_targets.py`, `docs/DATA.md`, `README.md`, and local manifest CSV paths.

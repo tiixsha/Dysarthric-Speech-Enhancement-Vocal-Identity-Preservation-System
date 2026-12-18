@@ -28,8 +28,12 @@ class ProjectPaths:
         return self.data_dir / "acquisition" / "captured_utterances"
 
     @property
+    def corpora_dir(self) -> Path:
+        return self.data_dir / "corpora"
+
+    @property
     def ecapa_dir(self) -> Path:
-        return self.data_dir / "ecapa"
+        return self.corpora_dir
 
     @property
     def ecapa_manifests_dir(self) -> Path:

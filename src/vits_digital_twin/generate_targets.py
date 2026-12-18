@@ -161,14 +161,14 @@ def main():
     parser.add_argument(
         "--manifest",
         type=Path,
-        default=Path("data/ecapa/manifests/split_manifest.csv"),
+        default=Path("data/corpora/manifests/split_manifest.csv"),
     )
-    parser.add_argument("--ecapa-root", type=Path, default=Path("data/ecapa"))
+    parser.add_argument("--ecapa-root", type=Path, default=Path("data/corpora"))
     parser.add_argument("--output-dir", type=Path, default=Path("data/vits_targets"))
     parser.add_argument(
         "--checkpoint",
         type=Path,
-        default=Path("data/ecapa/checkpoints/ecapa_finetuned_best.pt"),
+        default=Path("data/corpora/checkpoints/ecapa_finetuned_best.pt"),
     )
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--skip-secs", action="store_true")

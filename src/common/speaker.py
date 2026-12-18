@@ -16,10 +16,10 @@ class ECAPASpeakerEncoder:
     def __init__(
         self,
         pretrained_dir: str
-        | Path = "data/ecapa/pretrained_models/spkrec-ecapa-voxceleb",
+        | Path = "data/corpora/pretrained_models/spkrec-ecapa-voxceleb",
         checkpoint_path: str
         | Path
-        | None = "data/ecapa/checkpoints/ecapa_finetuned_best.pt",
+        | None = "data/corpora/checkpoints/ecapa_finetuned_best.pt",
         device: str | None = None,
     ) -> None:
         from speechbrain.inference.speaker import EncoderClassifier

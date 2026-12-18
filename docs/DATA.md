@@ -12,7 +12,7 @@ data/
 │       ├── processed/                 # Output of 5-stage preprocessing
 │       ├── rejected/                  # Utterances failing duration/VAD gates
 │       └── features/                  # .npz feature bundles
-├── ecapa/
+├── corpora/
 │   ├── raw/
 │   │   ├── torgo_hf_wav/              # Raw TORGO recordings
 │   │   └── uaspeech_wav/              # Raw UA-Speech recordings

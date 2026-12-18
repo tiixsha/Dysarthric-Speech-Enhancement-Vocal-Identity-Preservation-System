@@ -122,7 +122,7 @@ Raw audio, processed waveforms, model checkpoints, synthesized VITS targets, and
 data/
 ├── acquisition/
 │   └── captured_utterances/     # Live WebSocket raw/, processed/, rejected/, features/
-├── ecapa/
+├── corpora/
 │   ├── raw/                     # TORGO (torgo_hf_wav/) & UA-Speech (uaspeech_wav/)
 │   ├── processed_audio/         # Trimmed & normalized 16 kHz PCM waveforms
 │   ├── manifests/               # Dataset split & evaluation CSV manifests
