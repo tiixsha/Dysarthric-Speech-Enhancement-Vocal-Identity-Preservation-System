@@ -91,5 +91,13 @@ class ProjectPaths:
     def intent_checkpoint_path(self) -> Path:
         return self.intent_dir / "checkpoints" / "bilstm_intent_best.pt"
 
+    @property
+    def backend_dir(self) -> Path:
+        return self.data_dir / "backend"
+
+    @property
+    def backend_db_path(self) -> Path:
+        return self.backend_dir / "dysarthria.db"
+
 
 PATHS = ProjectPaths.from_env()

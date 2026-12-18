@@ -47,6 +47,7 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 known-first-party = [
     "acquisition_preprocessing",
+    "backend",
     "common",
     "ecapa_tdnn",
     "evaluation",
