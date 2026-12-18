@@ -61,6 +61,36 @@ def _encode_wav_b64(audio: np.ndarray, sr: int = TARGET_SAMPLE_RATE) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _build_default_pipeline() -> SpeechEnhancementPipeline:
+    """Load real ECAPA, HiFi-GAN, and BiLSTM models when DYSARTHRIA_LOAD_MODELS=1."""
+    if os.environ.get("DYSARTHRIA_LOAD_MODELS") != "1":
+        return SpeechEnhancementPipeline(device="cpu")
+
+    from common.speaker import ECAPASpeakerEncoder
+    from intent_classifier.model import BiLSTMIntentClassifier
+    from vocoder.hifigan import HiFiGANVocoder
+
+    encoder = ECAPASpeakerEncoder(
+        pretrained_dir=PATHS.ecapa_pretrained_dir,
+        checkpoint_path=PATHS.ecapa_checkpoint_path,
+    )
+    vocoder = HiFiGANVocoder(
+        pretrained_dir=PATHS.vocoder_pretrained_dir,
+        checkpoint_path=PATHS.vocoder_checkpoint_path,
+        device=encoder.device,
+    )
+    classifier = BiLSTMIntentClassifier(
+        checkpoint_path=PATHS.intent_checkpoint_path,
+        device=encoder.device,
+    )
+    return SpeechEnhancementPipeline(
+        speaker_encoder=encoder,
+        vocoder=vocoder,
+        classifier=classifier,
+        device=encoder.device,
+    )
+
+
 def create_app(
     pipeline: SpeechEnhancementPipeline | None = None,
     db_path: str | Path = PATHS.backend_db_path,
@@ -73,7 +103,7 @@ def create_app(
     store = BackendStore(db_path)
     cache = EmbeddingCache(redis_url=redis_url or os.environ.get("REDIS_URL"))
     dispatcher = AlertDispatcher(store)
-    pipe = pipeline or SpeechEnhancementPipeline(device="cpu")
+    pipe = pipeline or _build_default_pipeline()
 
     @app.get("/health")
     def health() -> dict[str, str]:

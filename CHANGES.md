@@ -85,3 +85,7 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Created `src/backend/alerts.py` (`AlertDispatcher` for FCM push + Twilio SMS with dry-run mode when credentials are unset).
   - Created `src/backend/app.py` (`POST /users`, `POST /caregivers`, `POST /enroll`, `POST /enhance`, `GET /history`, `POST /alerts/test`, `WS /stream`, `GET /health`).
   - Added `backend_dir` and `backend_db_path` to `src/common/config.py`, and `tests/test_backend.py`.
+- **Docker & Flutter Mobile Client**:
+  - Added `Dockerfile`, `docker-compose.yml` (FastAPI API + Redis cache + `./data` volume), and `.dockerignore`.
+  - Added `DYSARTHRIA_LOAD_MODELS=1` runtime wiring in `src/backend/app.py` (`_build_default_pipeline`) to load fine-tuned ECAPA-TDNN, HiFi-GAN, and BiLSTM checkpoints in production.
+  - Scaffolded accessible Flutter 3.22 / Dart 3.4 mobile app under `mobile/` (`pubspec.yaml`, `api_client.dart`, `talk_screen.dart`, `enroll_screen.dart`, `caregivers_screen.dart`, `history_screen.dart`, `main.dart`, `README.md`).

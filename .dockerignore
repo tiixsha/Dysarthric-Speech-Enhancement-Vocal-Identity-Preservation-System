@@ -1,0 +1,11 @@
+.venv/
+myenv/
+ecapa-env/
+__pycache__/
+*.pyc
+.git/
+data/
+certs/
+mobile/build/
+.pytest_cache/
+.ruff_cache/
