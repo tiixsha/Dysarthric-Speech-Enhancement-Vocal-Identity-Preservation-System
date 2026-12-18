@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -20,11 +21,12 @@ from ecapa_tdnn.scripts.training.speaker_dataset import (
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BACKBONE_LR = 1e-5
-HEAD_LR = 5e-4
+HEAD_LR = 2e-4
 N_EPOCHS = 5
 BATCH_SIZE = 8
 VAL_PAIRS_PER_CLASS = 20  # matches baseline (300 same + 300 diff)
 CHECKPOINT_PATH = PATHS.ecapa_checkpoint_path
+LAST_CHECKPOINT_PATH = PATHS.ecapa_dir / "checkpoints" / "ecapa_last.pt"
 
 
 def compute_eer(same_scores, diff_scores):
@@ -82,10 +84,25 @@ def validate(encoder, val_ds, device):
         )
 
     encoder.train()
-    return compute_eer(np.array(same_scores), np.array(diff_scores))
+    same_arr = np.asarray(same_scores, dtype=np.float64)
+    diff_arr = np.asarray(diff_scores, dtype=np.float64)
+    if not np.isfinite(same_arr).all() or not np.isfinite(diff_arr).all():
+        return float("nan")
+    return compute_eer(same_arr, diff_arr)
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Fine-tune ECAPA-TDNN on TORGO+UA-Speech"
+    )
+    parser.add_argument(
+        "--resume", action="store_true", help="Resume from ecapa_last.pt"
+    )
+    args = parser.parse_args()
+
+    # Disable cuDNN to avoid Windows 1D dilated-conv illegal memory access on variable lengths.
+    torch.backends.cudnn.enabled = False
+
     train_ds = SpeakerDataset(
         PATHS.ecapa_split_manifest, split="train", max_duration_sec=4.0
     )
@@ -147,14 +164,27 @@ def main():
         [
             {"params": backbone_params, "lr": BACKBONE_LR},
             {"params": head.parameters(), "lr": HEAD_LR},
-        ]
+        ],
+        weight_decay=1e-4,
     )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=N_EPOCHS)
     loss_fn = nn.CrossEntropyLoss()
 
     best_eer = float("inf")
+    start_epoch = 0
+    if args.resume and Path(LAST_CHECKPOINT_PATH).exists():
+        last_ckpt = torch.load(
+            LAST_CHECKPOINT_PATH, map_location=DEVICE, weights_only=False
+        )
+        encoder.mods.embedding_model.load_state_dict(last_ckpt["encoder_state"])
+        head.load_state_dict(last_ckpt["head_state"])
+        optimizer.load_state_dict(last_ckpt["optimizer_state"])
+        scheduler.load_state_dict(last_ckpt["scheduler_state"])
+        start_epoch = int(last_ckpt["epoch"]) + 1
+        best_eer = float(last_ckpt.get("best_eer", float("inf")))
+        print(f"Resumed from epoch {start_epoch} (best_eer={best_eer:.4f})")
 
-    for epoch in range(N_EPOCHS):
+    for epoch in range(start_epoch, N_EPOCHS):
         encoder.train()
         # Keep frozen normalization and early blocks in eval mode so running stats stay fixed.
         encoder.mods.mean_var_norm.eval()
@@ -198,7 +228,7 @@ def main():
                 skipped_batches += 1
                 continue
 
-            torch.nn.utils.clip_grad_norm_(all_trainable_params, max_norm=5.0)
+            torch.nn.utils.clip_grad_norm_(all_trainable_params, max_norm=1.0)
             optimizer.step()
             epoch_loss += loss.item()
             steps_used += 1
@@ -225,6 +255,19 @@ def main():
                 CHECKPOINT_PATH,
             )
             print(f"  -> new best, saved to {CHECKPOINT_PATH}")
+
+        Path(LAST_CHECKPOINT_PATH).parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "encoder_state": encoder.mods.embedding_model.state_dict(),
+                "head_state": head.state_dict(),
+                "optimizer_state": optimizer.state_dict(),
+                "scheduler_state": scheduler.state_dict(),
+                "epoch": epoch,
+                "best_eer": best_eer,
+            },
+            LAST_CHECKPOINT_PATH,
+        )
 
     print(
         f"\nBest val EER: {best_eer:.4f}  (baseline was 0.1733 overall / pretrained, unfine-tuned)"

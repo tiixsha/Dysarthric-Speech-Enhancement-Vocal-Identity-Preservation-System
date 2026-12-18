@@ -61,7 +61,7 @@ flowchart LR
 ### Current Component Results
 - **ECAPA-TDNN Speaker Identity Encoder** (speaker-disjoint `test` split, `n = 1,000` pairs):
   - Pretrained baseline: `EER = 0.2120`, `AUC = 0.8676`
-  - Fine-tuned (Epoch 2, `val_EER = 0.0750`): **`EER = 0.1620`**, **`AUC = 0.9088`** (TORGO `0.1667`, UA-Speech `0.1729`, Dysarthric `0.1847`, Typical `0.1394`)
+  - Fine-tuned (5-epoch run, best Epoch 4, `val_EER = 0.0500`): **`EER = 0.1580`**, **`AUC = 0.9129`** (TORGO `0.1790`, UA-Speech `0.1598`, Dysarthric `0.1928`, Typical `0.1266`)
 - **VITS Digital Twin Target Generation**: `4,484` pseudo-parallel 16 kHz TORGO pairs generated (`train: 4,036`, `val: 448`), reducing mean utterance duration from `3.68 s` (dysarthric) to `1.63 s` (fluent target).
 
 ---

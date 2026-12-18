@@ -68,3 +68,7 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Created `src/intent_classifier/model.py` (`BiLSTMIntentNet`: 2-layer BiLSTM 256/dir + Temporal Attention Pooling + 11-class head; `BiLSTMIntentClassifier` with `0.85` default emergency threshold and `0.70` safety threshold for `"Cannot Breathe"`).
   - Created `src/intent_classifier/build_dataset.py` (multi-speaker YourTTS synthesis for 10 emergency classes + speaker-disjoint `'none'` distractors from TORGO/UA-Speech + SNR noise augmentation), `train.py`, and `evaluate.py` (including `--through-vocoder` evaluation).
   - Added `intent_dir`, `intent_manifest`, `intent_checkpoint_path` to `src/common/config.py` and `tests/test_intent_classifier.py`.
+- **ECAPA-TDNN 5-Epoch Fine-Tuning Complete**:
+  - Disabled cuDNN in `src/ecapa_tdnn/scripts/training/train_ecapa.py` (`torch.backends.cudnn.enabled = False`) and added `ecapa_last.pt` + `--resume` checkpointing.
+  - Completed all 5 epochs with `skipped=0`; `train_loss` converged `4.6242 -> 0.7724`, best `val_EER = 0.0500` (Epoch 4).
+  - Speaker-disjoint `test` split (`n=1000`): **`EER = 0.1580`** (vs `0.2120` pretrained), **`AUC = 0.9129`** (vs `0.8676`), TORGO `0.1790`, UA-Speech `0.1598`, Dysarthric `0.1928`, Typical `0.1266`.
