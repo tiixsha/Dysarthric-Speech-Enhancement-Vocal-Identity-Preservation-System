@@ -39,7 +39,7 @@ flowchart LR
 | **5. Synthetic Parallel Data (VITS)** | Speaker-conditioned VITS ("Digital Twin") generating fluent clean target waveforms from transcripts + speaker reference audio for restoration supervision. | `src/vits_digital_twin/` | Implemented & Generated |
 | **6. Speech Restoration Model** | Slimmed Seq2Seq Conformer encoder (6–8 layers) with FiLM speaker conditioning ($\gamma(e_s), \beta(e_s)$), 6-layer Transformer decoder, and 5-layer CNN Post-net. | — | Planned |
 | **7. Neural Vocoder** | HiFi-GAN (256x transposed conv upsampling, Multi-Receptive Field Fusion, speaker conditioning, MSD/MPD discriminators, `tanh` output). | — | Planned |
-| **8. Intent & Alert System** | 2-layer BiLSTM (256/dir) + Temporal Attention over re-extracted 120-dim MFCCs across 10 emergency classes (`Help`, `Emergency`, `Pain`, `Fall`, `Doctor`, `Ambulance`, `Hospital`, `Danger`, `Cannot Breathe`, `Call Family`) → FCM Push & Twilio SMS. | — | Planned |
+| **8. Intent & Alert System** | 2-layer BiLSTM (256/dir) + Temporal Attention over re-extracted 120-dim MFCCs across 10 emergency classes (`Help`, `Emergency`, `Pain`, `Fall`, `Doctor`, `Ambulance`, `Hospital`, `Danger`, `Cannot Breathe`, `Call Family`) → FCM Push & Twilio SMS. | `src/intent_classifier/` | Implemented & Trained (Classifier) |
 | **Mobile Client & Backend** | Flutter 3.22 (Dart 3.4) edge app with TFLite quantized/pruned inference, PostgreSQL + Redis session caching. | — | Planned |
 
 ---

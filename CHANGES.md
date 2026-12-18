@@ -72,3 +72,10 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - Disabled cuDNN in `src/ecapa_tdnn/scripts/training/train_ecapa.py` (`torch.backends.cudnn.enabled = False`) and added `ecapa_last.pt` + `--resume` checkpointing.
   - Completed all 5 epochs with `skipped=0`; `train_loss` converged `4.6242 -> 0.7724`, best `val_EER = 0.0500` (Epoch 4).
   - Speaker-disjoint `test` split (`n=1000`): **`EER = 0.1580`** (vs `0.2120` pretrained), **`AUC = 0.9129`** (vs `0.8676`), TORGO `0.1790`, UA-Speech `0.1598`, Dysarthric `0.1928`, Typical `0.1266`.
+- **Emergency Intent Dataset & BiLSTM Training Results**:
+  - Generated `1,485` speaker-disjoint samples (`205` emergency across 10 classes + `none` distractors per split) in `data/intent/manifests/intent_manifest.csv`.
+  - Added utterance-level CMVN (`model.py` & `train.py`), SpecAugment, and inverse-frequency class weights (`train.py`).
+  - Trained 30 epochs (`val_acc = 0.9169`, `val_emergency_recall = 0.8732`), saved `data/intent/checkpoints/bilstm_intent_best.pt`.
+  - Speaker-disjoint `test` split (`n = 355`):
+    - **Direct MFCC**: `89%` accuracy, **`0.8360` Macro Emergency Recall** (`Emergency`: `1.00`, `Hospital`: `1.00`, `Call Family`: `0.95`, `Ambulance`: `0.90`, `Cannot Breathe`: `0.85`).
+    - **Through HiFi-GAN Vocoder**: `86%` accuracy, **`0.7770` Macro Emergency Recall** (`none` precision `1.00`, recall `0.99`).

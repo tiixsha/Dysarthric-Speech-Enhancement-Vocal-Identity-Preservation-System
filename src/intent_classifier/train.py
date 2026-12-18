@@ -20,12 +20,13 @@ from intent_classifier.model import ALL_INTENT_CLASSES, BiLSTMIntentNet
 
 
 class IntentMFCCDataset(Dataset):
-    """Loads 16 kHz audio and extracts [T, 120] MFCC sequences for BiLSTM training."""
+    """Loads 16 kHz audio and extracts normalized [T, 120] MFCC sequences."""
 
-    def __init__(self, manifest_path: Path, split: str) -> None:
+    def __init__(self, manifest_path: Path, split: str, augment: bool = False) -> None:
         df = pd.read_csv(manifest_path)
         self.df = df[df["split"] == split].reset_index(drop=True)
         self.class_to_idx = {c: i for i, c in enumerate(ALL_INTENT_CLASSES)}
+        self.augment = augment
 
     def __len__(self) -> int:
         return len(self.df)
@@ -35,9 +36,22 @@ class IntentMFCCDataset(Dataset):
         wav = load_audio_16k(row["file_path"])
         mel = compute_log_mel(wav, TARGET_SAMPLE_RATE)
         mfcc = compute_mfcc(mel)  # [120, T]
-        feats = torch.from_numpy(mfcc.T.copy())  # [T, 120]
+        feats = mfcc.T.copy()  # [T, 120]
+        feats = (feats - feats.mean(axis=0, keepdims=True)) / (
+            feats.std(axis=0, keepdims=True) + 1e-6
+        )
+        tensor = torch.from_numpy(feats)
+        if self.augment:
+            # Lightweight SpecAugment-style frequency & time masking
+            if tensor.shape[0] > 8:
+                t_len = int(np.random.randint(1, max(2, tensor.shape[0] // 6)))
+                t0 = int(np.random.randint(0, tensor.shape[0] - t_len))
+                tensor[t0 : t0 + t_len, :] = 0.0
+            f_len = int(np.random.randint(1, 16))
+            f0 = int(np.random.randint(0, 120 - f_len))
+            tensor[:, f0 : f0 + f_len] = 0.0
         label = self.class_to_idx[str(row["label"])]
-        return feats, feats.shape[0], label
+        return tensor, tensor.shape[0], label
 
 
 def collate_mfcc_batch(batch):
@@ -86,8 +100,21 @@ def train_intent_model(
     lr: float = 1e-3,
 ) -> Path:
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    train_ds = IntentMFCCDataset(manifest_path, "train")
-    val_ds = IntentMFCCDataset(manifest_path, "val")
+    train_ds = IntentMFCCDataset(manifest_path, "train", augment=True)
+    val_ds = IntentMFCCDataset(manifest_path, "val", augment=False)
+
+    # Balanced inverse-frequency class weights so rare emergency classes aren't drowned by 'none'
+    counts = np.bincount(
+        [train_ds.class_to_idx[str(lbl)] for lbl in train_ds.df["label"]],
+        minlength=len(ALL_INTENT_CLASSES),
+    ).astype(np.float32)
+    counts = np.maximum(counts, 1.0)
+    class_weights = torch.tensor(
+        counts.sum() / (len(ALL_INTENT_CLASSES) * counts),
+        dtype=torch.float32,
+        device=device,
+    )
+    loss_fn = nn.CrossEntropyLoss(weight=class_weights)
 
     train_loader = DataLoader(
         train_ds, batch_size=batch_size, shuffle=True, collate_fn=collate_mfcc_batch
@@ -95,11 +122,6 @@ def train_intent_model(
     val_loader = DataLoader(
         val_ds, batch_size=batch_size, shuffle=False, collate_fn=collate_mfcc_batch
     )
-
-    # Upweight emergency classes vs 'none' to prioritize safety recall
-    weights = torch.ones(len(ALL_INTENT_CLASSES), dtype=torch.float32, device=device)
-    weights[-1] = 0.35
-    loss_fn = nn.CrossEntropyLoss(weight=weights)
 
     model = BiLSTMIntentNet(num_classes=len(ALL_INTENT_CLASSES)).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)

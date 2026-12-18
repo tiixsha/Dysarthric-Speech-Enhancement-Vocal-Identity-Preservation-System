@@ -104,8 +104,12 @@ class BiLSTMIntentClassifier:
         if arr.ndim != 2 or arr.shape[0] != 120:
             raise ValueError(f"Expected MFCC shape [120, T], got {arr.shape}")
 
-        # Transpose [120, T] -> [1, T, 120]
-        x = torch.from_numpy(arr.T).unsqueeze(0).to(self.device)
+        # Transpose [120, T] -> [T, 120] and apply utterance-level CMVN
+        feats = arr.T.copy()
+        mean = feats.mean(axis=0, keepdims=True)
+        std = feats.std(axis=0, keepdims=True) + 1e-6
+        feats = (feats - mean) / std
+        x = torch.from_numpy(feats).unsqueeze(0).to(self.device)
         logits, _ = self.model(x)
         probs_t = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
 
