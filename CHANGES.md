@@ -65,3 +65,7 @@ This file tracks all structural moves, cleanups, and engineering decisions made 
   - `HiFiGANVocoder.vocode(log_mel, speaker_embedding)` implements the `common.interfaces.NeuralVocoder` protocol and replaces `StubVocoder`; `pipeline.orchestrator` gained `--vocoder-checkpoint` and `--ecapa`.
   - `hifigan_vocoder.mel_torch.log_mel_torch` is a differentiable copy of `common.mel.compute_log_mel` (max abs difference ~5e-6, enforced by `tests/test_hifigan_vocoder.py`). The vocoder takes all audio/mel parameters from `common.mel.MEL_CONFIG`.
   - Added `ProjectPaths.vocoder_*` properties and the `data/vocoder/` layout.
+
+Training and results (100,000 steps, batch 4, RTX 3050 Ti 4 GB, 20.2 h): evaluated on 30 held-out LibriSpeech clips with python -m hifigan_vocoder.evaluate: SECS 0.682 with speaker embedding (0.501 without), mel L1 0.431, real-time factor 0.12 on laptop CPU. Same-speaker reference SECS with our ECAPA is 0.796 (different speaker 0.284), so the vocoder reaches 86% of the realistic ceiling. The proposal target of SECS > 0.85 is above that ceiling and should be reported as a share of it.
+
+Added src/hifigan_vocoder/evaluate.py (SECS with and without embedding, mel L1, real-time factor, reference scores). Not yet tested on dysarthric (TORGO) audio; stage-2 fine-tuning on restoration-model output is still to do.
