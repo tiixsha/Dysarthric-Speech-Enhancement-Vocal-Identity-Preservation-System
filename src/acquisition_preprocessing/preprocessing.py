@@ -12,9 +12,10 @@ Pipeline order:
     1. DC offset removal
     2. Pre-emphasis
     3. Loudness normalization (BS.1770 / LUFS)
-    4. RNNoise denoising (48kHz, confidence-weighted dry/wet blend --
-       RNNoise's confidence isn't reliable on dysarthric speech and it
-       can only attenuate, never boost)
+    4. RNNoise denoising -- OFF by default (`use_rnnoise=True` enables it).
+       It removes dysarthric speech along with the noise: measured on TORGO it
+       raises Whisper's word error rate on clean and on noisy recordings.
+       See STEPS.md, Step 3.
     5. Wiener filter (gain-floored so it doesn't finish the job RNNoise
        started and erase weak speech along with the noise)
     6. Re-normalize -- steps 4/5 only ever reduce level, so we can't
@@ -31,6 +32,7 @@ import pyloudnorm as pyln
 from scipy.signal import istft, lfilter, resample_poly, stft
 
 from acquisition_preprocessing.rnnoise_backend import (
+    RNNOISE_FRAME_SIZE,
     RNNOISE_SAMPLE_RATE,
     RNNoiseDenoiser,
 )
@@ -43,6 +45,9 @@ PRE_EMPHASIS_ALPHA = 0.97
 # properly. Anything shorter than this falls back to RMS scaling --
 # flagged in the report rather than faked as a real LUFS reading.
 MIN_SAMPLES_FOR_BS1770 = int(0.4 * PIPELINE_SAMPLE_RATE)
+
+# RNNoise returns its output this many 48kHz samples late (20 ms, measured).
+RNNOISE_DELAY_SAMPLES = 960
 
 # Floor on how much of RNNoise's output we trust even at zero
 # confidence -- see reduce_noise_rnnoise().
@@ -60,7 +65,8 @@ class PreprocessingReport:
     dc_offset_removed: float
     measured_loudness_lufs: float | None  # pre-step-3 measurement
     used_bs1770_gating: bool  # False if it fell back to RMS
-    rnnoise_mean_speech_prob: float  # RNNoise's own confidence, averaged
+    # RNNoise's own confidence, averaged; None when RNNoise is off
+    rnnoise_mean_speech_prob: float | None
     final_loudness_lufs: float | None  # actual loudness of what's returned
     final_used_bs1770_gating: bool
 
@@ -143,21 +149,21 @@ def reduce_noise_rnnoise(
     # overshoot pushed anything past full scale.
     up_int16 = np.clip(np.round(up * 32767.0), -32768, 32767).astype(np.int16)
 
+    # The denoised signal comes back delayed. Run on past the end and drop the
+    # start, otherwise the blend below adds a 20 ms echo to the speech.
+    padded = np.concatenate([up_int16, np.zeros(RNNOISE_DELAY_SAMPLES, np.int16)])
     with RNNoiseDenoiser() as denoiser:
-        denoised_int16, speech_probs = denoiser.process(up_int16)
+        denoised_int16, speech_probs = denoiser.process(padded)
+    denoised_int16 = denoised_int16[RNNOISE_DELAY_SAMPLES:]
+    speech_probs = speech_probs[RNNOISE_DELAY_SAMPLES // RNNOISE_FRAME_SIZE :]
 
     dry_float_48k = up_int16.astype(np.float64) / 32768.0
     wet_float_48k = denoised_int16.astype(np.float64) / 32768.0
 
     # One confidence value per 480-sample (10ms) RNNoise frame,
     # expanded out to per-sample so we can blend directly.
-    frame_size = (
-        len(dry_float_48k) // len(speech_probs)
-        if len(speech_probs)
-        else len(dry_float_48k)
-    )
     wet_weight_per_frame = MIN_WET + (1.0 - MIN_WET) * speech_probs
-    wet_weight = np.repeat(wet_weight_per_frame, frame_size)
+    wet_weight = np.repeat(wet_weight_per_frame, RNNOISE_FRAME_SIZE)
     if len(wet_weight) < len(dry_float_48k):
         wet_weight = np.pad(
             wet_weight, (0, len(dry_float_48k) - len(wet_weight)), mode="edge"
@@ -240,7 +246,9 @@ def wiener_filter(
 
 
 def run_pipeline(
-    pcm_int16: np.ndarray, sample_rate: int = PIPELINE_SAMPLE_RATE
+    pcm_int16: np.ndarray,
+    sample_rate: int = PIPELINE_SAMPLE_RATE,
+    use_rnnoise: bool = False,
 ) -> tuple[np.ndarray, PreprocessingReport]:
     """
     Run the full P2 pipeline on one VAD-confirmed utterance.
@@ -249,6 +257,7 @@ def run_pipeline(
         pcm_int16: 1-D int16 PCM at `sample_rate` (should always be
             16000, coming from P1).
         sample_rate: sanity-checked against PIPELINE_SAMPLE_RATE.
+        use_rnnoise: run step 4; off by default, see the module docstring.
 
     Returns:
         (output_pcm_int16, PreprocessingReport)
@@ -275,7 +284,9 @@ def run_pipeline(
     x, measured_lufs, used_gating = normalize_loudness(x, sample_rate)
 
     # Step 4 -- confidence-weighted RNNoise blend, see docstring above
-    x, mean_speech_prob = reduce_noise_rnnoise(x, sample_rate)
+    mean_speech_prob = None
+    if use_rnnoise:
+        x, mean_speech_prob = reduce_noise_rnnoise(x, sample_rate)
 
     # Step 5 -- gain-floored, see docstring above
     x = wiener_filter(x, sample_rate)

@@ -175,7 +175,7 @@ startBtn.onclick = async () => {
         ? 'RMS fallback (utterance < 400ms)'
         : `${msg.measured_lufs.toFixed(1)} LUFS${msg.used_bs1770_gating ? '' : ' (fallback)'}`;
       log(`Saved ${msg.filename} (${msg.duration_ms} ms) — P2: ${lufsTxt}, `
-        + `speech_prob=${msg.rnnoise_mean_speech_prob?.toFixed(2)}, `
+        + `speech_prob=${msg.rnnoise_mean_speech_prob?.toFixed(2) ?? 'off'}, `
         + `preproc=${msg.p2_latency_ms}ms`);
     } else if (msg.type === 'info') {
       log(msg.message);
