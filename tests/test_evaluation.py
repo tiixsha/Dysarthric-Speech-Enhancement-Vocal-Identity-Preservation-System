@@ -31,6 +31,31 @@ def test_compute_mcd_dtw_identical_signal_is_zero():
     assert mcd < 1e-4
 
 
+def _speech_like(sr: int = 16000, seconds: float = 1.0) -> np.ndarray:
+    """Gliding-F0 harmonic source over the full band plus a small noise floor."""
+    rng = np.random.default_rng(0)
+    t = np.arange(int(sr * seconds)) / sr
+    phase = 2 * np.pi * np.cumsum(140 + 20 * np.sin(2 * np.pi * 3 * t)) / sr
+    x = sum(np.sin(k * phase) / k for k in range(1, 55))
+    x = 0.1 * x / np.abs(x).max() + 1e-3 * rng.standard_normal(len(t))
+    return x.astype(np.float32)
+
+
+def test_freqt_with_zero_alpha_is_truncation():
+    from evaluation.metrics import _freqt_matrix
+
+    assert np.allclose(_freqt_matrix(513, 24, 0.0), np.eye(25, 513))
+
+
+def test_compute_mcd_dtw_is_in_a_realistic_db_range():
+    """Gain only moves c0 (excluded); light noise gives a few dB, not tens."""
+    audio = _speech_like()
+    rng = np.random.default_rng(1)
+    assert compute_mcd_dtw(audio, 0.5 * audio) < 0.5
+    noisy = audio + 0.01 * rng.standard_normal(len(audio)).astype(np.float32)
+    assert 1.0 < compute_mcd_dtw(audio, noisy) < 8.0
+
+
 def test_summarize_latencies():
     stats = summarize_latencies([10.0, 20.0, 30.0, 40.0, 50.0])
     assert stats["p50_ms"] == 30.0

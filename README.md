@@ -16,7 +16,7 @@ Per Chapter 4 of [Proposal.pdf](docs/proposal/Proposal.pdf), the system operates
 
 ```mermaid
 flowchart LR
-    A["1. Audio Acquisition<br/>(16 kHz PCM + WebRTC VAD)"] --> B["2. Audio Preprocessing<br/>(DC, Pre-emphasis, -23 LUFS,<br/>RNNoise, Wiener)"]
+    A["1. Audio Acquisition<br/>(16 kHz PCM + WebRTC VAD)"] --> B["2. Audio Preprocessing<br/>(DC, Pre-emphasis, -23 LUFS,<br/>RNNoise off by default, Wiener)"]
     B --> C["3. Feature Extraction<br/>(STFT, Log-Mel 80xT,<br/>MFCC 120xT, CREPE F0, HNR)"]
     C --> D["4. Speaker Identity Encoder<br/>(ECAPA-TDNN -> 192-dim e_s)"]
     C --> E["5. Speech Restoration<br/>(Slimmed Seq2Seq Conformer + FiLM)"]
@@ -33,7 +33,7 @@ flowchart LR
 | Subsystem | Proposed Architecture (Proposal Ch. 4) | Codebase Path | Status |
 | :--- | :--- | :--- | :--- |
 | **1. Audio Acquisition Layer** | 16 kHz 16-bit PCM capture, WebRTC VAD segmentation, pre-roll & hangover padding. | `src/acquisition_preprocessing/server.py`, `static/index.html` | Implemented |
-| **2. Audio Preprocessing Module** | Serial 5-stage conditioning: DC offset removal, pre-emphasis ($H(z)=1-0.97z^{-1}$), `-23 LUFS` loudness normalization, RNNoise, adaptive Wiener filtering. | `src/acquisition_preprocessing/preprocessing.py`, `rnnoise_backend.py` | Implemented |
+| **2. Audio Preprocessing Module** | Serial 5-stage conditioning: DC offset removal, pre-emphasis ($H(z)=1-0.97z^{-1}$), `-23 LUFS` loudness normalization, RNNoise (off by default: it raised WER on dysarthric speech, see `STEPS.md` Step 3), adaptive Wiener filtering. | `src/acquisition_preprocessing/preprocessing.py`, `rnnoise_backend.py` | Implemented |
 | **3. Feature Extraction Module** | Multi-path parallel extraction: STFT (`n_fft=1024`, `hop=256`, Hann) → 80-bin Log-Mel (`[80 x T]`), 120-dim MFCC (`40 + Δ + ΔΔ`), CREPE $F_0$, autocorrelation HNR. | `src/acquisition_preprocessing/feature_extraction.py`, `run_feature_extraction_batch.py` | Implemented |
 | **4. Speaker Identity Encoder** | ECAPA-TDNN (SE-Res2Blocks + Attentive Statistics Pooling + L2-normalized 192-dim $e_s$), fine-tuned on TORGO & UA-Speech via AAM-Softmax. | `src/ecapa_tdnn/` | Implemented & Fine-Tuned |
 | **5. Synthetic Parallel Data (VITS)** | Speaker-conditioned VITS ("Digital Twin") generating fluent clean target waveforms from transcripts + speaker reference audio for restoration supervision. | `src/vits_digital_twin/` | Implemented & Generated |

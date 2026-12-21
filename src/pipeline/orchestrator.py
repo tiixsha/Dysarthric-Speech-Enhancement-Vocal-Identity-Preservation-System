@@ -74,7 +74,13 @@ class SpeechEnhancementPipeline:
         timings["embedding"] = (time.perf_counter() - t2) * 1000.0
 
         t3 = time.perf_counter()
-        enhanced_mel = self.restorer.restore(bundle.log_mel, emb)
+        if getattr(self.restorer, "needs_audio", False):
+            # Features come from the un-preprocessed speech, as in training.
+            enhanced_mel = self.restorer.restore(
+                bundle.log_mel, emb, audio=ensure_float32_audio(audio)
+            )
+        else:
+            enhanced_mel = self.restorer.restore(bundle.log_mel, emb)
         timings["restore"] = (time.perf_counter() - t3) * 1000.0
 
         t4 = time.perf_counter()

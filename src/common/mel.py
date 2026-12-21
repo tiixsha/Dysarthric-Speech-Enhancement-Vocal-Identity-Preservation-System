@@ -26,6 +26,7 @@ class MelConfig:
 
 
 MEL_CONFIG = MelConfig()
+HOP_SECONDS = MEL_CONFIG.hop_length / MEL_CONFIG.sample_rate
 
 
 def compute_log_mel(

@@ -28,10 +28,24 @@ data/
 │   │   └── spkrec-ecapa-voxceleb/     # SpeechBrain pretrained ECAPA-TDNN cache
 │   └── checkpoints/
 │       └── ecapa_finetuned_best.pt    # Fine-tuned ECAPA-TDNN checkpoint
-└── vits_targets/
-    ├── wav/                           # Clean 16 kHz Digital Twin WAVs by speaker
-    └── manifests/
-        └── parallel_torgo_manifest.csv
+├── vits_targets/
+│   ├── wav/                           # Clean 16 kHz Digital Twin WAVs by speaker
+│   ├── vc_wav/                        # FreeVC control->dysarthric targets by speaker
+│   ├── vc_wav_ref30s/                 # Same, with a 30 s voice reference
+│   └── manifests/
+│       ├── parallel_torgo_manifest.csv
+│       └── parallel_torgo_vc_manifest.csv
+│       └── parallel_torgo_vc_ref30s_manifest.csv   # input to restoration training
+└── restoration/
+    ├── cache/                         # python -m restoration.data
+    │   ├── mels/<uid>.npz             # src / tgt raw log-Mel [80, T]
+    │   ├── speakers.npz               # per-speaker mean ECAPA embedding
+    │   ├── stats.npz                  # per-bin Mel mean/std (train split)
+    │   └── index.csv
+    └── checkpoints/                   # python -m restoration.train
+        ├── restoration_best.pt
+        ├── restoration_last.pt
+        └── log.csv
 ```
 
 ## Custom Data Location
@@ -61,3 +75,21 @@ $env:DYSARTHRIA_DATA_DIR = "D:\SharedDatasets\dysarthria_data"
    ```powershell
    python -m ecapa_tdnn.scripts.training.train_ecapa
    ```
+
+## Training the Restoration Model (Step 6)
+
+Experimental: no trained model beats raw audio yet (see `STEPS.md`). After the
+FreeVC targets exist (`python -m vits_digital_twin.vc_targets`), from `src/`:
+
+```powershell
+$R = "../data/restoration"
+python -m restoration.data --holdout 0.12   # Mel cache, prompt-disjoint validation
+python -m restoration.frame_data $R/cache ../data/vits_targets/manifests/parallel_torgo_vc_ref30s_manifest.csv
+python -m restoration.train_frame --caches $R/cache --out-dir $R/my_run   # ~5 min/epoch with UA-Speech added
+python -m restoration.evaluate --checkpoints mine=$R/my_run/restoration_best.pt --min-words 4 --out-dir $R/eval/my_run
+```
+
+Pass `--out-dir`: the default is the folder the backend loads from.
+
+The backend picks up `data/restoration/checkpoints/restoration_best.pt`
+automatically when `DYSARTHRIA_LOAD_MODELS=1`.

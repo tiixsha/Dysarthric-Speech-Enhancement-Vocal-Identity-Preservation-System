@@ -62,7 +62,7 @@ def _encode_wav_b64(audio: np.ndarray, sr: int = TARGET_SAMPLE_RATE) -> str:
 
 
 def _build_default_pipeline() -> SpeechEnhancementPipeline:
-    """Load real ECAPA, HiFi-GAN, and BiLSTM models when DYSARTHRIA_LOAD_MODELS=1."""
+    """Load real ECAPA, restoration, HiFi-GAN and BiLSTM models when DYSARTHRIA_LOAD_MODELS=1."""
     if os.environ.get("DYSARTHRIA_LOAD_MODELS") != "1":
         return SpeechEnhancementPipeline(device="cpu")
 
@@ -83,8 +83,16 @@ def _build_default_pipeline() -> SpeechEnhancementPipeline:
         checkpoint_path=PATHS.intent_checkpoint_path,
         device=encoder.device,
     )
+    restorer = None  # identity stub until a restoration checkpoint is trained
+    if PATHS.restoration_checkpoint_path.exists():
+        from restoration.inference import ConformerRestorer
+
+        restorer = ConformerRestorer(
+            PATHS.restoration_checkpoint_path, device=encoder.device
+        )
     return SpeechEnhancementPipeline(
         speaker_encoder=encoder,
+        restorer=restorer,
         vocoder=vocoder,
         classifier=classifier,
         device=encoder.device,

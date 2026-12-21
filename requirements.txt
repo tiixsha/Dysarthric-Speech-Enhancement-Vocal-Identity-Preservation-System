@@ -4,6 +4,7 @@
 # --- Web server / streaming (P1) ---
 fastapi
 uvicorn[standard]
+httpx2  # needed by starlette>=1.x TestClient (tests/test_backend.py)
 
 # --- Voice Activity Detection (P1) ---
 webrtcvad-wheels>=2.0.10; sys_platform == "win32"
@@ -35,5 +36,6 @@ transformers<=4.46.2,>=4.43.0
 
 # --- Development & Verification ---
 pesq>=0.0.4
+pyworld==0.3.5  # WORLD envelope for MCD (evaluation/metrics.py)
 pytest>=7.0.0
 ruff>=0.4.0

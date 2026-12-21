@@ -92,6 +92,18 @@ class ProjectPaths:
         return self.intent_dir / "checkpoints" / "bilstm_intent_best.pt"
 
     @property
+    def restoration_dir(self) -> Path:
+        return self.data_dir / "restoration"
+
+    @property
+    def restoration_cache_dir(self) -> Path:
+        return self.restoration_dir / "cache"
+
+    @property
+    def restoration_checkpoint_path(self) -> Path:
+        return self.restoration_dir / "checkpoints" / "restoration_best.pt"
+
+    @property
     def backend_dir(self) -> Path:
         return self.data_dir / "backend"
 

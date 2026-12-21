@@ -61,3 +61,46 @@ def save_audio_16k(path: str | Path, audio: np.ndarray) -> Path:
     pcm16 = float32_to_int16(ensure_float32_audio(audio))
     sf.write(str(out_path), pcm16, TARGET_SAMPLE_RATE, subtype="PCM_16")
     return out_path
+
+
+TRIM_TOP_DB = 35.0  # speech is within this many dB of the clip's peak ...
+FLOOR_MARGIN_DB = 8.0  # ... and this many dB above its noise floor
+TRIM_MARGIN_S = 0.1
+
+
+def speech_interval(audio: np.ndarray, sr: int = 16000) -> tuple[int, int]:
+    """[start, end) samples of the speech region, with a small margin.
+
+    A frame (32 ms window, 10 ms hop) counts as speech when its level is both
+    `FLOOR_MARGIN_DB` above the clip's own noise floor (10th-percentile frame
+    level) and within `TRIM_TOP_DB` of the peak. Using the floor matters: some
+    TORGO clips have a noise floor only ~20 dB below the word, where a pure
+    "x dB below peak" rule keeps the whole clip. Runs shorter than 3 frames
+    (clicks) are ignored.
+    """
+    hop, win = sr // 100, 512
+    if len(audio) < win:
+        return 0, len(audio)
+    import librosa
+
+    rms = librosa.feature.rms(y=audio, frame_length=win, hop_length=hop, center=False)[
+        0
+    ]
+    db = 20.0 * np.log10(rms + 1e-9)
+    thresh = max(np.percentile(db, 10) + FLOOR_MARGIN_DB, db.max() - TRIM_TOP_DB)
+    speech = db > thresh
+    # Drop isolated clicks: keep frames whose 3-frame neighbourhood is all speech.
+    solid = speech & np.roll(speech, 1) & np.roll(speech, -1)
+    idx = np.flatnonzero(solid if solid.any() else speech)
+    if len(idx) == 0:
+        return 0, len(audio)
+    m = int(TRIM_MARGIN_S * sr)
+    a = int(idx[0]) * hop
+    b = int(idx[-1]) * hop + win
+    return max(0, a - m), min(len(audio), b + m)
+
+
+def trim_silence(audio: np.ndarray, sr: int = TARGET_SAMPLE_RATE) -> np.ndarray:
+    """Cut leading/trailing silence (see `speech_interval`)."""
+    a, b = speech_interval(audio, sr)
+    return audio[a:b]
