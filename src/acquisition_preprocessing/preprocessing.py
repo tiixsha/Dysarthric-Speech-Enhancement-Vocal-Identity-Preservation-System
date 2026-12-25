@@ -249,18 +249,15 @@ def run_pipeline(
     pcm_int16: np.ndarray,
     sample_rate: int = PIPELINE_SAMPLE_RATE,
     use_rnnoise: bool = False,
+    use_pre_emphasis: bool = False,
+    use_wiener: bool = False,
 ) -> tuple[np.ndarray, PreprocessingReport]:
     """
-    Run the full P2 pipeline on one VAD-confirmed utterance.
+    Run the P2 preprocessing pipeline on one VAD-confirmed utterance.
 
-    Args:
-        pcm_int16: 1-D int16 PCM at `sample_rate` (should always be
-            16000, coming from P1).
-        sample_rate: sanity-checked against PIPELINE_SAMPLE_RATE.
-        use_rnnoise: run step 4; off by default, see the module docstring.
-
-    Returns:
-        (output_pcm_int16, PreprocessingReport)
+    By default only DC offset removal and -23 LUFS loudness normalization run
+    (pre-emphasis, RNNoise, and Wiener are off by default because they degrade
+    dysarthric intelligibility on clean recordings; enable them for noisy mics).
     """
     if sample_rate != PIPELINE_SAMPLE_RATE:
         raise ValueError(
@@ -277,23 +274,27 @@ def run_pipeline(
     # Step 1
     x, dc_offset = remove_dc_offset(x)
 
-    # Step 2
-    x = pre_emphasis(x)
+    # Step 2 (optional; off by default)
+    if use_pre_emphasis:
+        x = pre_emphasis(x)
 
     # Step 3
     x, measured_lufs, used_gating = normalize_loudness(x, sample_rate)
 
-    # Step 4 -- confidence-weighted RNNoise blend, see docstring above
+    # Step 4 -- confidence-weighted RNNoise blend (off by default)
     mean_speech_prob = None
     if use_rnnoise:
         x, mean_speech_prob = reduce_noise_rnnoise(x, sample_rate)
 
-    # Step 5 -- gain-floored, see docstring above
-    x = wiener_filter(x, sample_rate)
+    # Step 5 -- gain-floored Wiener filter (off by default)
+    if use_wiener:
+        x = wiener_filter(x, sample_rate)
 
-    # Step 6 -- steps 4/5 only ever reduce level, so re-normalize
-    # against the target one more time before this leaves the pipeline.
-    x, final_lufs, final_gated = normalize_loudness(x, sample_rate)
+    # Step 6 -- re-normalize against target loudness if steps 4/5 ran
+    if use_rnnoise or use_wiener:
+        x, final_lufs, final_gated = normalize_loudness(x, sample_rate)
+    else:
+        final_lufs, final_gated = measured_lufs, used_gating
 
     # Back to 16-bit PCM.
     peak = np.max(np.abs(x)) + 1e-12
