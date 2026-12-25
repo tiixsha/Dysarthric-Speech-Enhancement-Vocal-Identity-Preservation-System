@@ -111,5 +111,13 @@ class ProjectPaths:
     def backend_db_path(self) -> Path:
         return self.backend_dir / "dysarthria.db"
 
+    @property
+    def asr_resynthesis_dir(self) -> Path:
+        return self.data_dir / "asr_resynthesis"
+
+    @property
+    def whisper_encoder_checkpoint_dir(self) -> Path:
+        return self.asr_resynthesis_dir / "checkpoints" / "whisper_small_encoder_best"
+
 
 PATHS = ProjectPaths.from_env()
