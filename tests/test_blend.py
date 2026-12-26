@@ -62,5 +62,6 @@ def test_summary_splits_severity_and_flags_mismatches():
     wer = summary.set_index("group")["transcript_WER"].to_dict()
     assert wer == {"known_harder": 0.5, "known_clear": 0.0, "seen_spk_new_prompt": 0.25}
     assert len(blend.published_mismatches(summary)) == 1
+    assert blend.published_mismatches(summary, shares=(1.0,)) == []
     summary.loc[summary["group"] == "seen_spk_new_prompt", "transcript_WER"] = 0.461
     assert blend.published_mismatches(summary) == []

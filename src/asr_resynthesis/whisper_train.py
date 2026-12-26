@@ -1,4 +1,9 @@
-"""Encoder-only fine-tuning of Whisper-small.en on TORGO dysarthric speech.
+"""Encoder-only fine-tuning of Whisper-small.en on dysarthric speech.
+
+TORGO by default. `--uaspeech-per-speaker N` adds up to N single-word clips from each of
+13 UA-Speech speakers (see `asr_resynthesis.uaspeech`). Keep N moderate: UA-Speech has no
+sentences, and using all of it would outnumber TORGO's. Validation is always TORGO
+sentences, so runs with and without UA-Speech can be compared.
 
 Freezing the decoder prevents the model from memorizing TORGO's ~100 training
 sentences while adapting the acoustic encoder to dysarthric articulation.
@@ -19,6 +24,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
+from asr_resynthesis import uaspeech
 from common.audio import TARGET_SAMPLE_RATE, load_audio_16k
 from common.config import PATHS
 from evaluation.metrics import normalize_text, word_error_rate
@@ -65,8 +71,8 @@ def split_by_sentence(
     return train.reset_index(drop=True), val.reset_index(drop=True)
 
 
-class TorgoWhisperDataset(Dataset):
-    """Loads dysarthric TORGO audio + transcript pairs for Whisper fine-tuning."""
+class WhisperClipDataset(Dataset):
+    """Loads dysarthric audio + transcript pairs for Whisper fine-tuning."""
 
     def __init__(self, df: pd.DataFrame, ecapa_root: Path, processor) -> None:
         self.df = df.reset_index(drop=True)
@@ -163,9 +169,35 @@ def train_whisper_encoder(
     batch_size: int = 4,
     lr: float = 1e-5,
     seed: int = 0,
+    uaspeech_per_speaker: int = 0,
 ) -> Path | None:
     """Returns the best checkpoint's folder, or None if no epoch beat the start."""
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+    manifest = pd.read_csv(manifest_path, low_memory=False)
+    train_df, val_df = split_by_sentence(manifest)
+    print(
+        f"train={len(train_df)} clips, val={len(val_df)} clips of "
+        f"{val_df['transcription'].map(_sentence_key).nunique()} unseen sentences, "
+        f"{val_df['global_speaker_id'].nunique()} speakers"
+    )
+    if uaspeech_per_speaker:
+        ua_df = uaspeech.training_clips(manifest, uaspeech_per_speaker, seed)
+        missing = [
+            p
+            for p in ua_df["file_path"]
+            if not resolve_ecapa_audio_path(str(p), ecapa_root).exists()
+        ]
+        if missing:
+            raise SystemExit(
+                f"{len(missing)} of {len(ua_df)} UA-Speech clips were not found under "
+                f"{ecapa_root}, for example {missing[0]}"
+            )
+        train_df = pd.concat([train_df, ua_df], ignore_index=True)
+        print(
+            f"added {len(ua_df)} UA-Speech clips from "
+            f"{ua_df['global_speaker_id'].nunique()} speakers: train={len(train_df)}"
+        )
 
     torch.manual_seed(seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -180,14 +212,8 @@ def train_whisper_encoder(
         f"Whisper encoder-only: trainable={trainable:,}, frozen={frozen:,} on {device}"
     )
 
-    train_df, val_df = split_by_sentence(pd.read_csv(manifest_path, low_memory=False))
-    print(
-        f"train={len(train_df)} clips, val={len(val_df)} clips of "
-        f"{val_df['transcription'].map(_sentence_key).nunique()} unseen sentences, "
-        f"{val_df['global_speaker_id'].nunique()} speakers"
-    )
-    train_ds = TorgoWhisperDataset(train_df, ecapa_root, processor)
-    val_ds = TorgoWhisperDataset(val_df, ecapa_root, processor)
+    train_ds = WhisperClipDataset(train_df, ecapa_root, processor)
+    val_ds = WhisperClipDataset(val_df, ecapa_root, processor)
 
     pad_id = processor.tokenizer.pad_token_id or 50256
     train_loader = DataLoader(
@@ -254,19 +280,36 @@ def train_whisper_encoder(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Fine-tune Whisper encoder on TORGO")
+    parser = argparse.ArgumentParser(description="Fine-tune the Whisper encoder")
     parser.add_argument("--model-id", default="openai/whisper-small.en")
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--lr", type=float, default=1e-5)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--uaspeech-per-speaker",
+        type=int,
+        default=0,
+        help="UA-Speech clips to add per speaker (0 = TORGO only)",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path, default=PATHS.whisper_encoder_checkpoint_dir
+    )
     args = parser.parse_args()
+    if args.uaspeech_per_speaker and (
+        args.output_dir.resolve() == PATHS.whisper_encoder_checkpoint_dir.resolve()
+    ):
+        parser.error(
+            "give --output-dir a new folder, or the TORGO-only model is overwritten"
+        )
     train_whisper_encoder(
         model_id=args.model_id,
         epochs=args.epochs,
         batch_size=args.batch_size,
         lr=args.lr,
         seed=args.seed,
+        uaspeech_per_speaker=args.uaspeech_per_speaker,
+        output_dir=args.output_dir,
     )
 
 

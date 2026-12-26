@@ -5,15 +5,17 @@ Averaging the two sets of weights, `(1 - share) * untrained + share * trained`, 
 part of the gain with less of the damage.
 
 Transcripts only: YourTTS is not run, so this takes minutes. Each mix is tested on the
-135 test clips of `asr_resynthesis.evaluate` and on the validation clips of
-`whisper_train` (known speakers, sentences never trained on).
+135 test clips of `asr_resynthesis.evaluate`, on the validation clips of `whisper_train`
+(known speakers, sentences never trained on), and on single words from two UA-Speech
+speakers that are never trained on (`UA_unseen_speakers`).
 
 Share 0.5 is the mix to judge, fixed before any results were seen. F03 is the only unseen
 speaker, so picking whichever share scores best on it would be tuning on the test set;
 the other shares only show the trend. Shares 0 and 1 repeat the published results, and
-the script warns if they do not match.
+the script warns if they do not match (only share 0 is checked for another checkpoint).
 
     python -m asr_resynthesis.blend
+    python -m asr_resynthesis.blend --trained <other checkpoint> --out-dir <new folder>
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 import torch
 
+from asr_resynthesis import uaspeech
 from asr_resynthesis.evaluate import UNTRAINED_MODEL, check_model
 from asr_resynthesis.whisper_train import capped_wer, split_by_sentence
 from common.audio import TARGET_SAMPLE_RATE, load_audio_16k
@@ -74,10 +77,14 @@ def load_clips() -> pd.DataFrame:
     manifest = pd.read_csv(PATHS.ecapa_split_manifest, low_memory=False)
     _, val = split_by_sentence(manifest)
     val["eval_group"] = "validation"
-    val["path"] = [
-        str(resolve_ecapa_audio_path(str(p), PATHS.ecapa_dir)) for p in val["file_path"]
-    ]
-    clips = pd.concat([test, val], ignore_index=True).rename(
+    ua = uaspeech.unseen_speaker_clips(manifest)
+    ua["eval_group"] = "UA_unseen_speakers"
+    for df in (val, ua):
+        df["path"] = [
+            str(resolve_ecapa_audio_path(str(p), PATHS.ecapa_dir))
+            for p in df["file_path"]
+        ]
+    clips = pd.concat([test, val, ua], ignore_index=True).rename(
         columns={"global_speaker_id": "speaker", "transcription": "reference"}
     )
     return clips[["eval_group", "speaker", "reference", "path"]]
@@ -108,14 +115,16 @@ def summarise(rows: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out).round(3)
 
 
-def published_mismatches(summary: pd.DataFrame, tolerance: float = 0.01) -> list[str]:
-    """Differences from the published WER at shares 0 and 1 (empty if they agree)."""
+def published_mismatches(
+    summary: pd.DataFrame, shares=tuple(PUBLISHED), tolerance: float = 0.01
+) -> list[str]:
+    """Differences from the published WER at `shares` (empty if they agree)."""
     wer = summary.set_index(["trained_share", "group"])["transcript_WER"].to_dict()
     return [
         f"share {share:g}, {group}: got {wer[share, group]:.3f}, "
         f"published {expected:.3f}"
-        for share, groups in PUBLISHED.items()
-        for group, expected in groups.items()
+        for share in shares
+        for group, expected in PUBLISHED[share].items()
         if (share, group) in wer and abs(wer[share, group] - expected) > tolerance
     ]
 
@@ -181,12 +190,17 @@ def main() -> None:
     print(f"\nSaved {rows_path} and {summary_path}")
     if a.limit:
         return
-    problems = published_mismatches(summary)
+    published_model = (
+        a.trained.resolve() == PATHS.whisper_encoder_checkpoint_dir.resolve()
+    )
+    shares = (0.0, 1.0) if published_model else (0.0,)
+    label = " and ".join(f"{s:g}" for s in shares)
+    problems = published_mismatches(summary, shares)
     if problems:
-        print("\nWARNING: shares 0 and 1 do not match the published results:")
+        print(f"\nWARNING: share {label} does not match the published results:")
         print("\n".join(f"  {x}" for x in problems))
     else:
-        print("Shares 0 and 1 match the published results.")
+        print(f"Share {label} matches the published results.")
 
 
 if __name__ == "__main__":
