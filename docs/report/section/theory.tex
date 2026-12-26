@@ -42,10 +42,11 @@ Frame-level VAD methods typically compute a set of acoustic features per
 frame, most commonly short-time energy, zero-crossing rate, and spectral
 flatness, and apply a decision rule to each. The WebRTC VAD implementation
 used in this project applies a Gaussian Mixture Model (GMM) over these
-features and classifies frames at 10\,ms resolution. Operating in its most
-aggressive mode, the detector minimises false positives at the cost of
-occasionally discarding very soft speech frames. This trade-off is acceptable
-in the present application because transmitting silence frames to computationally expensive downstream models would impose unnecessary latency.
+features and accepts frames of 10, 20 or 30\,ms. This project uses 30\,ms
+frames. A more aggressive mode reduces false positives but discards more soft
+speech frames. A less aggressive mode is therefore used to detect live speech,
+so that soft dysarthric speech is not missed, and a stricter mode is used
+afterwards to reject recordings that contain mostly silence or noise.
 
 \subsection{Pre-emphasis and Spectral Balancing}
 
@@ -85,10 +86,9 @@ At frequency bins where the speech signal dominates ($\text{SNR}(f) \gg 1$),
 $G(f) \to 1$ and the signal passes through unaltered. At bins dominated by
 noise ($\text{SNR}(f) \ll 1$), $G(f) \to 0$ and the output is suppressed.
 Because the true spectral densities are unknown in practice, they are
-estimated from short-time frames using recursive averaging. The resulting
-adaptive Wiener filter yields a 10--15\,dB improvement in signal-to-noise
-ratio, which is critical for preparing degraded dysarthric speech for
-reliable feature extraction.
+estimated from short-time frames using recursive averaging. The filter can
+also attenuate weak speech when it is mistaken for noise. In this project, it
+is therefore an optional stage and is not used by default.
 
 \section{Spectral Feature Representations}
 
@@ -399,7 +399,11 @@ rendering of the same content in a voice that approximates the speaker's
 own identity. These synthetic clean utterances serve as the supervisory
 targets for training the restoration model, effectively creating a
 pseudo-parallel corpus that circumvents the fundamental data scarcity
-problem.
+problem. The YourTTS model \cite{casanova2022yourtts}, which extends VITS to
+multiple speakers, is used for this purpose. A second set of targets is
+produced by voice conversion with FreeVC \cite{li2023freevc}, which changes the
+voice of a healthy speaker reading the same sentence towards that of the
+dysarthric speaker.
 
 \section{Neural Waveform Synthesis}
 
@@ -567,12 +571,12 @@ recall and reduces out-of-scope confusions compared to large-vocabulary
 classifiers. This finding is particularly relevant for safety-critical
 applications, where a missed detection of an emergency utterance carries
 severe consequences. When the classification head is trained on only ten
-high-priority emergency intent classes, the model allocates its capacity to
+high-priority emergency intent classes and one class for ordinary speech, the model allocates its capacity to
 learning fine-grained discriminative features within that closed set rather
 than distributing capacity across hundreds of loosely related intents. The
-one-hot label encoding of the ten classes and the cross-entropy loss function
-ensure that the posterior probability over the ten classes sums to one,
-providing well-calibrated confidence scores that can be thresholded to
+class labels and the cross-entropy loss function
+ensure that the posterior probability over all classes sums to one,
+providing confidence scores that can be thresholded to
 control the false positive and false negative rates independently.
 
 \section{Model Compression for On-Device Inference}

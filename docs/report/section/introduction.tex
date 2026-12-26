@@ -51,7 +51,7 @@ People with dysarthria need a communication solution that is clear, affordable, 
 \begin{itemize}
 \item AAC devices and switch-based communicators turn messages into speech using generic voices, so the user's natural voice is gone, while normal speech recognition and voice assistant systems are trained mostly on typical speech and don't work well for dysarthric speakers.
 
-\item Specialized hardware solutions can work well but are expensive, bulky, and hard to use in everyday life. This project instead uses the phone's built-in microphone and on-device models to enhance speech, keep the speaker's voice identity, and detect emergency phrases (like "help," "pain," "fall," or "fire") so it can alert a caregiver automatically when needed.
+\item Specialized hardware solutions can work well but are expensive, bulky, and hard to use in everyday life. This project instead uses the phone's built-in microphone and on-device models to enhance speech, keep the speaker's voice identity, and detect emergency phrases (like "help," "pain," "fall," or "danger") so it can alert a caregiver automatically when needed.
     \end{itemize}
     
     \section{Objectives}
@@ -92,8 +92,8 @@ The software requirements for our project are as follows:
     \item[(a)] Operating System: Windows 11 / Ubuntu 22.04
     \item[(b)] Programming Languages: Python 3.11+, Dart 3.4
     \item[(c)] Frameworks: Flutter 3.22, FastAPI
-    \item[(d)] Libraries: PyTorch, TensorFlow Lite, Librosa, NumPy, SciPy, SpeechBrain, WebRTC VAD
-    \item[(e)] Database \& Cloud: PostgreSQL, Redis, Firebase Cloud Messaging
+    \item[(d)] Libraries: PyTorch, TensorFlow Lite, Librosa, NumPy, SciPy, SpeechBrain, Transformers, Coqui TTS, WebRTC VAD
+    \item[(e)] Database \& Cloud: SQLite, Redis, Firebase Cloud Messaging, Twilio
     \item[(f)] Development Tools: VS Code, Git, Docker
 \end{enumerate}
 
