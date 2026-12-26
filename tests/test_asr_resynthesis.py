@@ -1,12 +1,14 @@
 """Unit tests for clean preprocessing defaults and RecognizeAndResynthesize."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
 import torch
 
 from acquisition_preprocessing.preprocessing import PIPELINE_SAMPLE_RATE, run_pipeline
-from asr_resynthesis.pipeline import RecognizeAndResynthesize
+from asr_resynthesis.pipeline import RecognizeAndResynthesize, WhisperRecognizer
 from asr_resynthesis.whisper_train import (
     _sentence_key,
     capped_wer,
@@ -25,21 +27,83 @@ def test_run_pipeline_clean_defaults():
     assert report.rnnoise_mean_speech_prob is None
 
 
+class _FakeASR:
+    def __init__(self, text="help me please", confidence=-0.05):
+        self.result = (text, confidence)
+
+    def transcribe_scored(self, audio, sr=16000):
+        return self.result
+
+
+class _FakeTTS:
+    def __init__(self):
+        self.spoken = []
+
+    def synthesize(self, text, reference_wav):
+        self.spoken.append(text)
+        return np.zeros(1600, dtype=np.float32)
+
+
 def test_recognize_and_resynthesize_mocked(tmp_path):
-    class _FakeASR:
-        def transcribe(self, audio, sr=16000):
-            return "help me please"
-
-    class _FakeTTS:
-        def synthesize(self, text, reference_wav):
-            assert text == "help me please"
-            return np.zeros(1600, dtype=np.float32)
-
-    pipe = RecognizeAndResynthesize(recognizer=_FakeASR(), resynthesizer=_FakeTTS())
-    res = pipe.run(np.zeros(1600, dtype=np.float32), tmp_path / "ref.wav")
+    tts = _FakeTTS()
+    pipe = RecognizeAndResynthesize(recognizer=_FakeASR(), resynthesizer=tts)
+    res = pipe.run(np.zeros(800, dtype=np.float32), tmp_path / "ref.wav")
+    assert res.accepted
     assert res.transcript == "help me please"
+    assert tts.spoken == ["help me please"]
     assert res.audio.shape == (1600,)
     assert res.timings_ms["total"] >= 0.0
+
+
+@pytest.mark.parametrize("text, confidence", [("bed is warm", -5.0), ("", -0.01)])
+def test_untrusted_transcript_returns_the_original(tmp_path, text, confidence):
+    tts = _FakeTTS()
+    pipe = RecognizeAndResynthesize(
+        recognizer=_FakeASR(text, confidence), resynthesizer=tts
+    )
+    recording = np.linspace(-0.5, 0.5, 800, dtype=np.float32)
+    res = pipe.run(recording, tmp_path / "ref.wav")
+    assert not res.accepted
+    assert tts.spoken == []
+    np.testing.assert_array_equal(res.audio, recording)
+    assert res.confidence == confidence
+
+
+def test_confidence_check_can_be_turned_off(tmp_path):
+    tts = _FakeTTS()
+    pipe = RecognizeAndResynthesize(
+        recognizer=_FakeASR(confidence=-5.0), resynthesizer=tts, min_confidence=None
+    )
+    assert pipe.run(np.zeros(800, dtype=np.float32), tmp_path / "ref.wav").accepted
+    assert tts.spoken == ["help me please"]
+
+
+def test_transcribe_scored_ignores_prompt_tokens():
+    class _Processor:
+        @staticmethod
+        def feature_extractor(wav, sampling_rate, return_tensors):
+            return SimpleNamespace(input_features=torch.zeros(1, 80, 10))
+
+        @staticmethod
+        def batch_decode(ids, skip_special_tokens):
+            return [" help "]
+
+    class _Model:
+        @staticmethod
+        def generate(feats, **kwargs):
+            # Two prompt tokens, then tokens 0 and 2.
+            probs = torch.tensor([[0.5, 0.25, 0.25], [0.1, 0.1, 0.8]])
+            return {
+                "sequences": torch.tensor([[1, 1, 0, 2]]),
+                "scores": tuple(p.log()[None] for p in probs),
+            }
+
+    recognizer = WhisperRecognizer.__new__(WhisperRecognizer)
+    recognizer.device = "cpu"
+    recognizer.processor, recognizer.model = _Processor(), _Model()
+    text, confidence = recognizer.transcribe_scored(np.zeros(1600, dtype=np.float32))
+    assert text == "help"
+    assert confidence == pytest.approx(np.log([0.5, 0.8]).mean())
 
 
 def test_freeze_decoder_only():

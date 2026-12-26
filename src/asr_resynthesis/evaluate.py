@@ -140,7 +140,8 @@ def evaluate_resynthesis(
         )
 
         pipe = RecognizeAndResynthesize(
-            recognizer=WhisperRecognizer(model, fallback_model_id=UNTRAINED_MODEL)
+            recognizer=WhisperRecognizer(model, fallback_model_id=UNTRAINED_MODEL),
+            min_confidence=None,  # score every clip; the CSV keeps the confidence
         )
     if judge is None:
         from evaluation.metrics import WhisperASR
@@ -184,6 +185,7 @@ def evaluate_resynthesis(
                     encoder.encode(trim_silence(res.audio)), score[spk]
                 ),
                 "latency_ms": res.timings_ms["total"],
+                "confidence": res.confidence,
                 "clip": r["path"],
             }
         )

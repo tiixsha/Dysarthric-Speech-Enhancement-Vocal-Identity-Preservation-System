@@ -51,6 +51,21 @@ Reading the table:
 
 ---
 
+### 2.2 Confidence check (untrained Whisper)
+
+A misheard recording would be spoken by YourTTS as a clear but wrong sentence. The pipeline therefore returns the original recording when Whisper's confidence (mean token log-probability) is below `-0.40`. The cutoff was chosen on 272 sentences from the seven known speakers, none of them test clips, and then applied once to the 135 test clips. A transcript counts as wrong when at least half of its words are wrong.
+
+| Test clips | Clips | Spoken | Wrong transcripts stopped | Usable transcripts blocked |
+| :--- | :---: | :---: | :---: | :---: |
+| `F03` (unseen speaker) | 90 | 73 | 11 of 13 | 6 of 77 |
+| Harder known speakers (`F01`, `M01`, `M02`, `M04`, `M05`) | 31 | 4 | 20 of 22 | 7 of 9 |
+| Clear known speakers (`F04`, `M03`) | 14 | 14 | 0 of 0 | 0 of 14 |
+| **All** | **135** | **91** | **31 of 35 (89%)** | **13 of 100 (13%)** |
+
+Transcript WER is `28.2%` over all clips and `10.2%` over the clips that are spoken. For the harder speakers almost everything is held back (4 of 31 spoken), so the check makes the system safer but does not make it useful for them. The cutoff applies only to the untrained model and to sentences of at least 4 words.
+
+---
+
 ## 3. Why the Mel-to-Mel Conformers Failed
 
 1. **Preprocessing damage (fixed on `step6-restoration`)**: On 160 TORGO dysarthric sentences (`whisper-small.en`), the old preprocessing chain raised WER from `43.6%` (raw) to `52.7%` (`+9.1` points). Disabling **RNNoise** (`+6.3` pts), **pre-emphasis**, and **Wiener** (`+3.3` pts combined) restores WER to **`43.6%` (`0.0` change vs. raw, `SECS = 0.62`)**.
