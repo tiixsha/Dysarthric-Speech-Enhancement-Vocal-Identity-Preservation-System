@@ -1,0 +1,358 @@
+\chapter{METHODOLOGY}
+
+\section{SYSTEM BLOCK DIAGRAM}
+The block diagram of the DysarthriaClear system, presented in Figure 4.1, illustrates the end-to-end architecture through which dysarthric speech is acquired, conditioned, transformed, restored, and delivered as intelligible output. The system is organized into seven functionally distinct subsystems, each encapsulating a specific set of computational or hardware responsibilities.
+        \begin{figure}[ht]
+        \centering
+            \includegraphics[width=1.2\textwidth, center]{Graphics/SystemBlock.drawio.png}
+            \caption{Block Diagram of the system}
+            \end{figure}
+
+\subsection{Audio Acquisition Layer}
+
+ \begin{figure}[ht]
+        \centering
+            \includegraphics[width=1\textwidth, center]{Screenshot 2026-08-07 091946.png}
+            \caption{Diagram of MEMS Microphone}
+            \end{figure}
+
+The audio acquisition layer begins by capturing acoustic pressure variations using the smartphone's MEMS microphone, which converts the incoming sound waves into a continuous analog electrical signal. This signal is digitized by the onboard Analog to Digital Converter (ADC) to produce a Pulse Code Modulation (PCM) stream. The digitized audio is acquired through the platform's native audio interface. The captured audio is then verified against the target format of 16 kHz, 16 bit PCM and resampled only when necessary.
+
+The standardized PCM stream is segmented into non overlapping 30 ms frames for voice activity detection (VAD). Each frame is processed using the WebRTC VAD engine configured with aggressiveness Mode 2, which classifies the frame as either speech or silence based on sub band energy features. The resulting frame level decisions are maintained in a sliding ring buffer that monitors the proportion of speech frames. An utterance is initiated when the proportion of speech frames exceeds the trigger threshold of 0.6 and is terminated when it falls below the same threshold. To prevent premature truncation, a 300 ms hangover period is appended before finalizing the utterance. The resulting speech segment is then forwarded to the preprocessing stage, where DC offset removal, pre emphasis, RNNoise based denoising, and Wiener filtering are applied. Only finalized utterance segments are propagated to subsequent stages, while silence frames and intermediate frame level classifications are discarded.
+
+
+\subsection{DATASET}
+
+\subsubsection{1. Dataset Collection Strategy}
+
+The system combines pathological speech datasets (TORGO and UA-Speech), a large-scale normal speech corpus (LibriSpeech), and a speaker recognition dataset (VoxCeleb2). This combination supports four key objectives: modeling dysarthric speech characteristics, providing normal speech references for restoration, learning speaker identity representations, and supporting emergency intent detection.
+
+LibriSpeech is used for pretraining the restoration models, VoxCeleb2 for speaker identity learning, and TORGO and UA-Speech for domain adaptation and evaluation on pathological speech. Table \ref{tab:dataset_strategy} summarizes the role of each dataset
+
+\begin{table}[H]
+\centering
+\caption{Strategic Role of Selected Datasets in the Project Pipeline}
+\label{tab:dataset_strategy}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{Dataset} & \textbf{Primary Purpose} & \textbf{System Component} \\
+\midrule
+TORGO & Dysarthric speech modeling & Speech Restoration Training and Evaluation \\
+\addlinespace
+UA-Speech & Intelligibility assessment and enhancement evaluation & Enhancement Training, Validation, and WER Evaluation \\
+\addlinespace
+LibriSpeech & Normal speech reference corpus & Acoustic Target Modeling and Pretraining \\
+\addlinespace
+VoxCeleb2 & Speaker representation learning & ECAPA-TDNN Identity Encoder \\
+\bottomrule
+\end{tabularx}
+\end{table}
+2. Dataset Preprocessing
+
+\begin{figure}[ht]
+        \centering
+            \includegraphics[width=1\textwidth, center]{Graphics/dataset_preprocessing.png}
+            \caption{Dataset Preprocessing}
+            \end{figure}
+            
+The dataset preprocessing begins with file filtering to retain only valid audio files, followed by resampling every recording to a uniform 16 kHz sampling rate. Stereo sources are converted to mono, after which a DC-offset removal step produces a zero-mean PCM waveform. Amplitude normalization is then applied: utterances lasting 0.4 s or longer are loudness-normalized to –23 LUFS using BS.1770 metering, while shorter utterances are scaled by RMS energy; both paths yield consistent –23 LUFS audio. Finally, a minimum-duration filter flags or discards any remaining sub-threshold segments and generates accompanying manifests, producing a clean, standardized set of processed audio files ready for feature extraction and model training.
+
+
+\subsubsection{3. Dataset Integration Framework}
+
+The training pipeline follows a staged approach beginning with large-scale pretraining and progressing to dysarthria-specific fine-tuning. VoxCeleb2 supports speaker representation learning, LibriSpeech provides normal speech modeling, while UA-Speech and TORGO are used for adaptation and evaluation on dysarthric speech. Table \ref{tab:dataset_integration} summarizes this integration process.
+
+\begin{table}[H]
+\centering
+\caption{Dataset Integration within the Deep Learning Pipeline}
+\label{tab:dataset_integration}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{Dataset Source} & \textbf{Model Component} & \textbf{Function} \\
+\midrule
+VoxCeleb2 & Identity Encoder & Speaker Representation Learning \\
+\addlinespace
+LibriSpeech & Restoration Model and Vocoder & Normal Speech Modeling and Pretraining \\
+\addlinespace
+UA-Speech & Restoration Model and Intent Detector & Domain Adaptation and Intelligibility Evaluation \\
+\addlinespace
+TORGO & Restoration Model and Intent Detector & Pathological Speech Fine-Tuning and Prosody Modeling \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\subsubsection{4. Labeling and Annotation Strategy}
+
+\begin{itemize}
+
+\item \textbf{Speaker Identity Labels}  
+Each utterance is assigned a unique Speaker ID obtained from the source dataset. These labels are used to train the identity encoder and evaluate speaker preservation performance.
+
+\item \textbf{Speech Restoration Labels}  
+Since parallel clean dysarthric speech does not exist, a pseudo-parallel labeling strategy is adopted. A VITS-based synthetic target generation pipeline produces clean Digital Twin targets using speaker embeddings and transcripts. These synthetic waveforms serve as supervision targets for restoration training.
+
+\item \textbf{Emergency Intent Labels}  
+Emergency detection is trained on ten safety-critical classes: Help, Emergency, Pain, Fall, Doctor, Ambulance, Hospital, Danger, Cannot Breathe, and Call Family. Labels are one-hot encoded and applied to the enhanced speech output.
+
+\end{itemize}
+
+\subsection{Activity Classes and Classification Categories}
+
+The system performs speech restoration, speaker verification, speaker identification, and emergency intent detection. Table \ref{tab:activity_classes} summarizes the corresponding inputs, outputs, and label types.
+
+\begin{table}[H]
+\centering
+\caption{Classification and Prediction Tasks in the Project}
+\label{tab:activity_classes}
+\begin{tabularx}{\textwidth}{l X X X}
+\toprule
+\textbf{Task} & \textbf{Input} & \textbf{Output} & \textbf{Label Type} \\
+\midrule
+Speech Restoration & Log-Mel Spectrogram & Enhanced Log-Mel Spectrogram & Continuous (Regression) \\
+\addlinespace
+Speaker Verification & Speaker Embedding Pair & Similarity Score & Scalar [0,1] \\
+\addlinespace
+Speaker Identification & Speaker Embedding & Speaker ID & Categorical \\
+\addlinespace
+Emergency Intent Detection & Enhanced Acoustic Features & Intent Class & One-Hot Encoded (10 Classes) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\subsection{Audio Preprocessing Module}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{Graphics/pre-processing.png}
+    \caption{Pre-processing pipeline Diagram}
+    \label{fig:Pre-processing pipeline Diagram}
+\end{figure}
+
+
+The Audio Preprocessing Module is a sequential signal conditioning pipeline whose primary engineering responsibility is to suppress the acoustic degradations characteristic of dysarthric speech and prepare the waveform for reliable feature extraction. The pipeline operates on speech-only PCM frames forwarded by the VAD submodule and applies six processing steps in strict serial order.
+
+DC offset removal subtracts the mean amplitude value of each frame to eliminate constant electrical bias introduced by the microphone circuit.Pre-emphasis filtering applies a first-order high-pass filter governed by the transfer function which selectively amplifies high-frequency spectral components, particularly fricatives and consonant boundaries.Amplitude normalization scales the frame to a target loudness of -23 LUFS, correcting irregular amplitude patterns in dysarthric speech. For utterances of sufficient length (at least 0.4 seconds), this is measured using ITU-R BS.1770 loudness metering; shorter utterances, for which BS.1770 gating is unreliable, fall back to a simple RMS-based amplitude scaling to the equivalent target level.Spectral noise reduction is performed by the RNNoise model, a GRU-based neural network that operates natively at 48 kHz and estimates a per-frame speech-presence confidence alongside a noise mask. Rather than subtracting the mask outright, the denoised signal is blended with the pre-denoise signal on a per-frame basis, weighted by RNNoise's own reported confidence, with a minimum wet-mix floor that prevents over-suppression on the low-confidence frames common in dysarthric speech, where breathy or soft phonation can otherwise be misclassified as noise.Wiener filtering then computes an optimal per-frequency-bin gain function in the frequency domain, further attenuating residual noise while preserving speech structure. This gain is floored at a minimum value so that Wiener filtering cannot compound the suppression already applied by RNNoise, protecting weak but genuine speech energy that survived the previous stage.
+
+Because spectral noise reduction and Wiener filtering can each only reduce signal energy, a final loudness re-normalization pass restores the utterance to the -23 LUFS target immediately before the signal is handed off to the Feature Extraction Module, without this step, any energy lost during denoising and filtering would otherwise ship uncorrected in the final output.
+
+
+\subsection{Feature Extraction Module}
+
+The Feature Extraction Module (Process P2) transforms the time-domain waveform into multi-dimensional acoustic representations through a simultaneous multi-path processing architecture. The process initiates when clean PCM frames (y[n]) (30 ms, 16 kHz), having passed a 10 dB Signal-to-Noise Ratio (SNR) quality gate from the Wiener filter, are fed simultaneously into three parallel branches. In the first branch, a Short-Time Fourier Transform (STFT) with FFT size 1024, hop length 256, and a Hann window generates a complex spectrogram, which is processed into a magnitude spectrum and projected onto 80 Mel filterbanks to form a Log-Mel spectrogram of shape [80 × T]. Concurrently, the system computes MFCC features by applying a Discrete Cosine Transform (DCT) to the log-Mel output, producing 40 base coefficients per frame which are augmented with delta and delta-delta temporal derivatives to form a 120-dimensional matrix. In parallel to these spectral computations, the second and third branches utilize the CREPE neural pitch estimator to extract the fundamental frequency (F0) trajectory and autocorrelation analysis to compute Harmonic-to-Noise Ratio (HNR) values, capturing critical prosodic and voice quality characteristics. These synchronized outputs are consolidated into a feature bundle per utterance that branches into two parallel paths for downstream processing: the MFCC matrix is routed to the Speaker Identity Encoder to distill vocal fingerprints, while the Log-Mel spectrogram is sent to the Speech Restoration Model to serve as the primary input for acoustic enhancement.
+
+
+\subsection{Speaker Identity Encoder (ECAPA-TDNN)}
+
+ \begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{Graphics/ECAPATDNN.jpg}
+    \caption{Flowchart of the system}
+    \label{fig:ECAPA-TDNN Implementation Diagram}
+\end{figure}
+
+The Speaker Identity Encoder  distills a speaker's unique vocal fingerprint through a specialized deep-learning pipeline designed for robustness against dysarthric speech variability. The dataflow begins when the module receives a 120-dimensional MFCC matrix (shape $[120 \times T]$) from the Feature Extraction module, which captures the timbre and vocal tract characteristics of the utterance. This input sequence is first processed by a series of SE-Res2Block layers; these layers utilize 1-D dilated convolutions to aggregate multi-scale temporal context while Squeeze-and-Excitation (SE) attention recalibrates channel-wise features to emphasize identity-relevant information over background noise. Following temporal context aggregation, the data enters the Attentive Statistics Pooling layer, which collapses the time dimension into a fixed-size representation by computing a weighted mean and standard deviation of hidden states based on learned attention scores. This pooled representation is then passed through a fully connected projection layer to generate a 192-dimensional numerical vector $e_s$.
+
+To ensure mathematical consistency for downstream components, this vector undergoes L2 normalization, mapping the embedding onto a unit hypersphere where cosine-based similarity comparisons can be performed to verify identity stability. The final 192-dimensional speaker embedding is then simultaneously routed to three primary destinations: it is injected into the Speech Restoration Model via FiLM conditioning to steer the restoration toward the user's specific voice, concatenated as a conditioning signal for the Neural Vocoder to ensure high-fidelity timbre in the final waveform, and committed to persistent PostgreSQL storage while being cached in Redis (structure R2) to eliminate redundant processing for subsequent utterances in the same session.
+
+
+
+
+\subsection{Speech Restoration Model (Seq2Seq Conformer Transformer)}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{Graphics/Conformer implementation.png}
+    \caption{Conformer Implementation Diagram}
+    \label{fig:Conformer Implementation Diagram}
+\end{figure}
+
+The Speech Restoration Model (Process P4) maps degraded dysarthric speech representations to enhanced acoustic outputs while strictly maintaining vocal identity through a Seq2Seq Conformer Transformer architecture. The model initiates processing by receiving two primary inputs: an 80-bin Log-Mel spectrogram from the Feature Extraction module and the 192-dimensional speaker embedding $e_s$ from the identity encoder. To satisfy a strict 300 ms real-time latency constraint on mobile hardware, the Conformer encoder is slimmed from 12 layers down to 6–8 layers, a deliberate engineering trade-off that reduces mean restoration latency to 80–110 ms while retaining critical acoustic modeling capacity. This encoder integrates Multi-Head Self-Attention (MHSA) to capture long-range phonetic dependencies and convolutional sublayers for local acoustic structure extraction, such as the specific place of articulation.
+
+Speaker identity conditioning is applied via FiLM (Feature-wise Linear Modulation), where the speaker embedding is projected to 512 dimensions and used to compute per-channel scale ($\gamma$) and shift ($\beta$) parameters. This modulation effectively steers the restoration trajectory toward the user's specific vocal resonance, preventing the model from converging to a generic voice archetype. A 6-layer Transformer decoder subsequently uses cross-attention over these conditioned features to autoregressively reconstruct an enhanced Mel spectrogram, which is further refined by a 5-layer CNN residual Post-net to correct fine spectral details.
+
+To overcome the fundamental absence of real parallel dysarthric-clean speech pairs, the model is trained via a VITS-based synthetic target generation pipeline that produces Digital Twin training targets from text transcripts and speaker embeddings. The final output is an acoustically corrected and phonetically enhanced Mel spectrogram that is routed to the Neural Vocoder for final high-fidelity waveform synthesis.
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=0.8\textwidth]{Graphics/Conformer implementation.png}
+%     \caption{Conformer Implementation Diagram}
+%     \label{fig:Conformer Implementation Diagram}
+% \end{figure}
+
+
+
+\subsection{Neural Vocoder (HiFi-GAN)}
+
+The HiFi-GAN vocoder converts the enhanced Mel spectrogram into a time-domain waveform. Transposed convolution layers perform upsampling with a total factor of 256. Multi-Receptive Field Fusion (MRF) blocks model temporal structure at multiple receptive scales using dilated convolutions. Speaker embedding conditioning is injected into each residual block to preserve voice identity. A tanh activation constrains output amplitude to [-1, 1]. Multi-period and multi-scale discriminators guide adversarial training to ensure high-fidelity waveform synthesis.
+
+\subsection{Intent Classification Engine and Alert System}
+
+The Intent Classification Engine (Process P6) serves as the system's safety-critical layer, specifically designed to identify life-threatening intent within the enhanced speech output. To ensure the highest possible accuracy, the module re-extracts 120-dimensional MFCC features directly from the synthesized waveform emitted by the neural vocoder, ensuring the classifier operates on the cleanest available signal.
+
+The engine utilizes a BiLSTM architecture with temporal attention to process these features:
+
+\begin{enumerate}
+\item \textbf{BiLSTM Encoder:} A two-layer bidirectional LSTM with a hidden size of 256 per direction (512 total) analyzes the speech in both forward and backward temporal directions. This design is vital for resolving phonetic ambiguities in distorted speech by leveraging full utterance context.
+
+\item \textbf{Temporal Attention:} A scaled dot-product attention mechanism assigns weights ($\alpha_t$) to specific frames, allowing the model to focus on the most informative phonetic triggers associated with emergency intents.
+
+\item \textbf{Restricted Taxonomy:} To maximize recall and address data scarcity, the system is deliberately limited to ten high-priority emergency categories: Help, Emergency, Pain, Fall, Doctor, Ambulance, Hospital, Danger, Cannot Breathe, and Call Family.
+
+\item \textbf{Emergency Triggering and Alert Generation:} The system employs a strict asymmetric cost structure that prioritizes recall over precision, as a missed detection (false negative) is considered potentially fatal. An emergency alert is triggered if the overall prediction confidence exceeds 0.90 and the probability for a specific emergency class exceeds 0.85. For safety-critical intents like "Cannot Breathe," the system is calibrated with a lower per-class threshold (e.g., 0.70) during deployment to further increase sensitivity.
+\end{enumerate}
+
+The Alert and Notification System then sends Messaging notifications and Twilio SMS messages containing user details ensuring caregiver awareness and system reliability.
+
+
+\section {SYSTEM FLOW DIAGRAM}
+The flow diagram of our system shows how the system is designed to enhance dysarthric speech, preserving the speaker's vocal identity, and triggering emergency alerts when necessary  as shown in figure 4.2
+
+
+        \begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{Graphics/Sytemflow.png}
+    \caption{Flowchart of the system}
+    \label{fig:systemflow}
+\end{figure}
+
+The  pipeline begins at the Audio Acquisition Layer, where the smartphone's MEMS microphone digitizes the dysarthric speaker's voice into a 16 kHz, 16-bit PCM stream. The WebRTC VAD module then filters this stream on 10 ms frames, discarding silence and forwarding only confirmed speech frames downstream.
+
+The retained speech frames pass through the Audio Preprocessing Module, which applies DC removal, pre-emphasis, amplitude normalization, RNNoise-based spectral noise reduction, and Wiener filtering in sequence, collectively yielding a clean waveform with an estimated 10 to 15 dB SNR improvement over the raw input.
+
+The cleaned waveform enters the Feature Extraction Module, which computes a Log-Mel spectrogram, a 120-dimensional MFCC matrix, a per-frame $F_0$ trajectory, and a per-frame HNR scalar in parallel. These features diverge into two simultaneous processing branches. The MFCC matrix is processed by the Speaker Identity Encoder (ECAPA-TDNN), which distills the speaker's vocal characteristics into a compact 192-dimensional embedding vector $(e_s)$. Concurrently, the Log-Mel spectrogram and the speaker embedding are jointly processed by the Speech Restoration Model (Seq2Seq Conformer Transformer), which reconstructs an acoustically enhanced Mel spectrogram conditioned on the speaker's identity via FiLM modulation.
+
+The enhanced spectrogram and speaker embedding are then passed to the Neural Vocoder (HiFi-GAN), which synthesizes a clear 16 kHz PCM waveform through multi-stage upsampling, Multi-Receptive Field Fusion, and speaker-conditioned residual processing. The synthesized waveform is simultaneously directed to two output paths: the Audio Output Module, which renders the enhanced speech through the device speaker within the 300 ms latency target, and the Intent Classification Engine (BiLSTM), which classifies the utterance across ten predefined emergency intent categories. When the classification confidence exceeds the defined threshold, an emergency flag is raised and the Alert and Notification System dispatches push notifications and SMS messages to registered caregivers, completing the pipeline.
+
+            
+            
+% \section{Core Deep Learning Methodology}
+% The technical core of DysarthriaClear consists of a cascaded neural architecture
+% designed to decouple linguistic content from pathological acoustic distortions
+% while maintaining the speaker's underlying vocal identity. These phases utilize
+% state-of-the-art architectures in speaker recognition, sequence-to-sequence
+% modeling, and adversarial synthesis, optimized for real-time edge deployment.
+
+% \subsection{Speaker Identity Encoder (ECAPA-TDNN)}
+% The preservation of vocal identity is predicated on the extraction of a robust,
+% speaker-discriminative representation from an impaired acoustic signal. To
+% achieve this, the system employs the Emphasized Channel Attention, Propagation
+% and Aggregation Time Delay Neural Network (ECAPA-TDNN)
+% \cite{desplanques2020ecapa}. This architecture improves upon standard x-vector
+% systems by integrating Squeeze-and-Excitation (SE) blocks and multi-scale
+% feature aggregation (MSFA).
+
+% The encoder processes 40-dimensional Mel-frequency cepstral coefficients
+% (MFCCs). Within each frame-level layer, the SE blocks adaptively rescale
+% channel-wise features to emphasize speaker-dependent spectral characteristics.
+% To capture long-range temporal dependencies inherent in dysarthric speech, the
+% system utilizes dilated convolutions and Attentive Statistics Pooling. The
+% latter assigns higher importance weights to speech segments with greater
+% phonetic stability, generating a 192-dimensional embedding (d-vector). The
+% encoder is optimized using Additive Angular Margin Softmax (AAM-Softmax) loss,
+% which enforces a hyperspherical margin between speaker clusters, ensuring high
+% discriminative power even in the presence of articulatory imprecision
+% \cite{kurtz2022dysarthric}.
+
+% \subsection{Phase 5: Speech Restoration Model (Slimmed Conformer)}
+% The speech restoration module is responsible for the mapping of dysarthric
+% spectral features to an enhanced, intelligible domain. This phase utilizes a
+% Conformer-based sequence-to-sequence (Seq2Seq) architecture
+% \cite{gulati2020conformer}. To satisfy real-time latency requirements, the
+% architecture is specifically slimmed to six encoder layers and three decoder
+% layers. Each Conformer block integrates the global modeling capabilities of
+% multi-head self-attention with the local pattern extraction of convolution,
+% which is critical for capturing rapid articulatory transitions often slurred in
+% dysarthria.
+
+% The model is conditioned on the speaker embedding from Phase 4 via Feature-wise
+% Linear Modulation (FiLM). A significant challenge in dysarthric enhancement is
+% the lack of parallel data. This system implements a VITS-based synthetic target
+% generation strategy \cite{kim2021vits}. During training, the dysarthric input is
+% paired with a Digital Twin target—a clean version of the transcript
+% synthesized using the speaker's unique identity embedding. Dynamic Time Warping
+% (DTW) is employed to align the temporal axes of the impaired input and the
+% synthetic target. The restoration model is trained to minimize a composite loss
+% function comprising Mean Squared Error (MSE) and Mel-Cepstral Distortion (MCD),
+% the latter of which provides a perceptually relevant measure of spectral
+% envelope distance.
+
+% \subsection{Phase 6: Neural Vocoder Integration (HiFi-GAN)}
+
+% Waveform synthesis is achieved through a high-fidelity neural vocoder,
+% specifically the HiFi-GAN architecture \cite{kong2020hifi}. This phase addresses
+% the ill-posed problem of phase reconstruction from the enhanced Mel-spectrograms
+% produced in Phase 5. The generator utilizes multi-receptive field fusion (MRF)
+% to capture diverse temporal scales, while the discriminator employs a
+% Multi-Period Discriminator (MPD) and a Multi-Scale Discriminator (MSD) to ensure
+% the output is free of metallic artifacts and remains perceptually natural.
+
+% The generator is conditioned on both the enhanced Mel-spectrogram and
+% the 192-dimensional speaker embedding. This dual-conditioning ensures that the
+% synthesized waveform adheres to the phonetic structure of the restored speech
+% while strictly maintaining the timbre and fundamental frequency register of the
+% original speaker. To facilitate deployment on edge hardware, the vocoder blocks
+% undergo INT8 post-training quantization, significantly reducing the
+% floating-point operation (FLOP) count while maintaining a high Mean Opinion
+% Score (MOS) for speech naturalness.
+
+% \subsection{Phase 7: Emergency Intent Detection Engine}
+
+% The final phase functions as a safety-critical monitoring layer designed to
+% detect urgent communicative intents. Recognizing that intelligibility
+% enhancement alone may not suffice in acute medical scenarios, the system
+% implements a Bidirectional Long Short-Term Memory (BiLSTM) network with a
+% Temporal Attention mechanism. The classifier is restricted to ten high-priority
+% classes (e.g., "Help," "Pain," "I fell") to maximize detection recall and reduce
+% false alarm rates.
+
+% The bidirectional architecture allows the model to capture phonetic onset and
+% coda information simultaneously, providing a holistic context for each word. The
+% attention mechanism assigns a weight \alpha_t to each time step t in the
+% enhanced MFCC sequence, focusing the model's decision on the most discriminative
+% acoustic triggers \cite{vachon2022intent}. This approach ensures high recall
+% rates (>95\%) for life-safety phrases. The classification is performed as an
+% asynchronous process alongside audio playback to ensure immediate caregiver
+% notification via the Firebase Cloud Messaging (FCM) framework upon detection of
+% a high-confidence emergency intent.
+
+\section{Use Case Diagram}
+        The Use Case diagram of our system is shown in Figure 4.3 which shows the system from an user's point of view abstracting minute details.
+        \begin{figure}[ht]
+        \centering
+            \includegraphics[width=1.2\textwidth, center]{Graphics/UseCaseDiagram.png}
+            \caption{Use Case Diagram of the system}
+            \end{figure}
+
+        
+       The Use Case Diagram maps functional requirements to the system's key actors. The Dysarthric User achieves Real Time Communication through automated speech uploading and enhancement, providing a non-intrusive vocal upgrade. Simultaneously, the Caregiver gains situational awareness via alert notifications and historical log reviews. By modeling Emergency Detection to include alert notifications and extends the restoration engine, the architecture ensures that safety-critical monitoring is a mandatory, intelligent augmentation of the core communication service.
+       
+\section{Data Flow Diagram}
+    \subsection{Data Flow Diagram Level 0 (DFD Level 0)}
+    
+    \begin{figure}[ht]
+        \centering
+            \includegraphics[width=1\textwidth, center]{Graphics/dfd0.png}
+            \caption{Data Flow Diagram Level 0 of the system}
+            \end{figure}
+
+        The Context Diagram represents the foundational boundary of the system and it defines the high-level logic of how our technology integrates into a real-world environment. In this model, the entire system is viewed as a single, centralized process that serves as a bridge between two critical external entities. The Dysarthric User provides the primary input in the form of raw and often unintelligible speech waveforms. The system’s core responsibility is to transform this input into a high-fidelity and identity-preserved audio output that is then played back to the user or their immediate environment. Beyond simple communication, the system fulfills a protective role by establishing a dedicated data path to the Caregiver. By monitoring the linguistic content of the processed speech, the system can autonomously generate emergency alerts when critical distress signals are detected. This diagram is technically viable because it establishes a clear separation between the primary Communication Loop and the secondary Safety Loop, ensuring that the project delivers both social and medical value without overcomplicating the user interface.
+        
+\subsection{Data Flow Diagram Level 1 (DFD Level 1)}
+
+             \begin{figure}[H]
+                \centering
+                \includegraphics[width=1.03\textwidth, center]{Graphics/dfd1.png}
+             \caption{Data Flow Diagram Level 1 of the system}
+            \end{figure}
+            
+The Level 1 Data Flow Diagram illustrates an integrated pipeline that transforms raw audio into clear, identity-preserved speech while simultaneously monitoring for safety-critical events. The process begins with audio acquisition and feature extraction, where raw signals are normalized into structured spectral representations based on specific user profiles and session states. These features enable speaker encoding to retrieve or compute unique vocal embeddings, which are then used to condition the speech restoration and neural vocoding stages. Utilizing Conformer and HiFi-GAN architectures, the system corrects articulatory distortions and synthesizes a natural time-domain waveform tailored to the user’s specific vocal identity. This enhanced output is subsequently analyzed by the intent detection engine to classify communicative goals, allowing alert management to coordinate with the system clock and alert queue to dispatch urgent notifications to caregivers when emergencies are identified. The pipeline concludes with session logging, which aggregates all audio artifacts and system metadata into a persistent audit trail for clinical accountability and long-term performance review. 
+        
+
+
+\section{Software Development Lifecycle}
+The project follows the Iterative Software Development Model, where the system is built and improved through repeated cycles called iterations. The project is divided into smaller functional modules, each developed, tested, and refined step by step before moving to the next. Development begins with building the core audio preprocessing and feature extraction pipeline, followed by integrating the speaker identity encoder and speech restoration model to enhance intelligibility, and finally adding the neural vocoder and emergency intent classification for real-world usability. After each iteration, results are evaluated against target metrics such as WER, MOS, SECS, and latency, and improvements are made to optimize model accuracy, voice naturalness, and inference speed. This approach suits projects involving deep learning and real-time signal processing, as it allows continuous testing and refinement of each pipeline stage until the desired speech enhancement and identity preservation results are achieved within the required latency budget.
+
+\begin{figure}[ht]
+        \centering
+            \includegraphics[width=0.9\textwidth, center]{Graphics/iterrative.png}
+            \caption{Data Flow Diagram Level 0 of the system}
+            \cite{codilime2022sdlc}
+            \end{figure}

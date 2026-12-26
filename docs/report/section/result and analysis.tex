@@ -1,0 +1,195 @@
+% \chapter{EXPECTED OUTPUT}
+
+
+
+
+% The completed DysarthriaClear system is expected to deliver a high-fidelity, real-time speech enhancement solution that significantly improves communication efficacy for individuals with dysarthria. The measurable outcomes and final capabilities of the system are defined as follows:
+
+% \section{Speech Intelligibility and Perceptual Quality}
+
+% The system will produce a significant reduction in linguistic degradation, achieving an end-to-end Word Error Rate (WER) below 20\% across mixed severity levels. Restored speech will exhibit high perceptual naturalness, maintaining a Mean Opinion Score (MOS) exceeding 3.8 and a Perceptual Evaluation of Speech Quality (PESQ) score above 3.5, categorizing the output as Good quality. Spectral reconstruction will be perceptually transparent, targeting a Mel-Cepstral Distortion (MCD) of less than 4.0 dB for mild cases.
+
+% \section{Speaker Identity Preservation}
+
+% A core output of the system is the preservation of the user's unique vocal characteristics. The system will maintain a Speaker Embedding Cosine Similarity (SECS) exceeding 0.85, ensuring that the enhanced output is perceptually identifiable as the original speaker rather than a generic synthesized voice. This identity continuity will remain stable even across utterances with high articulatory variability.
+
+% \section{Real-Time Operational Performance}
+
+% The system will function as a real-time mobile interface with an end-to-end latency of less than 300 milliseconds. Under steady-state conditions on standard consumer-grade hardware, the system will achieve a p50 latency of approximately 278 ms and a p99 latency below 300 ms, ensuring that communication remains instantaneous and does not disrupt the natural flow of conversation.
+
+% \section{Safety-Critical Emergency Detection}
+
+% The system will provide a robust safety layer capable of identifying life-threatening intent signals. It is expected to achieve a macro-averaged emergency intent recall of at least 95\%. This layer will prioritize the detection of high-priority medical urgencies such as Help and Cannot Breathe, triggering redundant alert notifications to designated caregivers via push notifications and SMS within 2 seconds of detection.
+
+
+
+
+\newpage
+\chapter{WORK PROGRESS}
+\section{ Work Breakdown Hierarchy}
+The work breakdown hierarchy presents a structured overview of the progress made in the development of the proposed Dysarthric Speech Enhancement and Vocal Identity Preservation System. For clarity and systematic assessment, the project work has been categorized into three major phases: work accomplished, work currently in progress, and work remaining. This classification helps track the completed development activities, identify the components currently under implementation, and outline the tasks that are yet to be completed. The detailed description of each phase is presented in the following subsections.
+
+\subsection{Work Accomplished}
+At the time of this progress report, two of the major foundational aspects of the project have been successfully completed and two model training processes are in progress. The completed workincludes audio acquisition, audio preprocessing, data preparation and data normalization. The major accomplishments are described below:
+
+
+{1. Audio Acquisition and Preprocessing Module}
+
+The audio acquisition and preprocessing module has been successfully developed to prepare speech recordings for subsequent processing stages. The module focuses on obtaining speech input and preparing the recorded audio in a suitable format for the proposed speech enhancement pipeline. Basic processing operations have been implemented to ensure that the acquired speech signals are suitable for further feature extraction and model processing. This work establishes the initial stage of the system and provides standardized audio input to the subsequent modules.
+
+
+{2. Dataset Audio Preprocessing and Normalization}
+
+The dataset preparation and normalization stage has been completed to make the available speech data suitable for model development. The collected speech data has been examined and processed to maintain consistency in the audio inputs. Data normalization has been performed to reduce variations in the input audio and provide standardized data for subsequent model training and evaluation. This stage provides a properly prepared dataset for the development of the speech enhancement system.
+
+{3. Initial Implementation of ECAPA-TDNN Speaker Identity Module}
+
+The initial implementation of the speaker identity module has been successfully developed using a pretrained ECAPA-TDNN model from SpeechBrain. The model was configured, loaded, and tested using a real voice recording. The input speech was processed through the ECAPA-TDNN model to extract speaker-specific characteristics in the form of a speaker embedding. The implemented module successfully generated a 192-dimensional speaker representation, and the generated embedding was stored for further processing. This initial implementation established the basic speaker identity extraction pipeline required for the proposed system.the original speaker.
+
+
+
+% \clearpage
+
+%         \begin{figure}[hbt!]
+%                 \centering
+%                     \includegraphics[width=0.9\textwidth, center]{Graphics/implementation diagram.png}
+%                     \caption{Speech Restoration Model — implementation diagram }
+%                     \cite{codilime2022sdlc}
+%                     \end{figure}
+
+{4. Feature Extraction Development}
+
+The feature extraction stage is completed to extract meaningful speech representations from the preprocessed audio data.  It takes waveform inputs, normalizes them, and computes a set of acoustic features including log-mel spectrograms, MFCCs, pitch estimates, and harmonic-to-noise ratio (HNR), all configured through the project’s audio settings. The pipeline is robust to common runtime issues by using safe fallbacks when optional dependencies such as librosa or speech-based pitch estimators are unavailable, ensuring the system still functions in test or actual dataset  settings. These extracted features are assembled into a consistent feature bundle and fed into the Conformer-based restoration network, where they provide the time-frequency and prosodic information needed to reconstruct clearer speech. This module is central to the pipeline because it turns noisy raw audio into the structured representations used for training, inference, and evaluation.
+
+
+\subsection{Work in Progress}
+
+
+Several important components of the proposed Dysarthric Speech Enhancement and Vocal Identity Preservation System are currently under active development. These ongoing activities focus on completing the speaker recognition process, organizing speaker embeddings, improving the speech restoration pipeline, and integrating the individually developed modules into a unified system.
+
+{1. Fine-Tuning and Optimization of ECAPA-TDNN}
+
+Further development of the ECAPA-TDNN speaker identity module is currently in progress. The pretrained model is being prepared for fine-tuning using the project's speech data to improve its ability to represent and distinguish individual speakers. The fine-tuning process will be followed by testing and evaluation using recordings from the same and different speakers. The resulting speaker representations will then be used for speaker comparison and recognition within the overall system.
+
+{2. Speaker Identity and Verification Module}
+
+The ECAPA-TDNN based speaker identity module has been successfully implemented for extracting speaker-specific representations from voice recordings. Currently, work is in progress on comparing speaker embeddings from different recordings and developing the speaker verification process. Testing with recordings from the same and different speakers is being carried out to evaluate the reliability of the extracted speaker representations.
+
+{3. Speaker Embedding Database Development}
+
+The development of a speaker embedding database is currently in progress. The generated speaker embeddings will be organized and stored according to speaker identity. This database will allow new voice recordings to be compared with registered speaker embeddings and support the speaker recognition process.
+
+{4. Conformer-Based Speech Restoration}
+
+The main speech restoration part of the system has been developed and tested at the module level. The model takes an 80-bin Log-Mel spectrogram of dysarthric speech along with a 192-dimensional speaker embedding. It produces a corrected Log-Mel spectrogram at the same time resolution as the input. The encoder has several Conformer blocks. Each block combines a half-step feed-forward module, a multi-head self-attention module that captures long-range phonetic and prosodic relationships, and a depthwise separable convolution module that models local articulatory details like phoneme transitions and consonant boundaries. To meet the project's need for real-time latency, the encoder depth was cut from the usual twelve layers to six, based on the design trade-off found during the literature review. The feature-wise linear modulation (FiLM) technique was used for speaker identity conditioning. In this process, the speaker embedding is converted into per-channel scale and shift parameters, which are applied in every encoder block. This ensures the restoration process focuses on the target speaker's vocal traits rather than defaulting to a generic voice output.
+
+After the encoder, a Transformer-based decoder attends to the encoded representation to reconstruct the improved mel spectrogram. A five-layer convolutional Post-net then refines the specific spectral details through a residual correction step. The entire module has been built in PyTorch and fully supports variable-length input sequences through padding masks. It has been tested with synthetic input tensors to ensure correct input-output shape consistency and stable forward-pass performance on CPU. A combined L1 and L2 reconstruction loss function has also been set up for training with the synthetic "digital twin" targets generated by the VITS-based target generation pipeline. The next step is to integrate this module with the upstream feature extraction and speaker identity encoder outputs, and to start supervised training and evaluation based on the target Word Error Rate and Speaker Embedding Cosine Similarity metrics.
+
+{5. System Testing and Evaluation}
+
+System-level testing is being prepared to evaluate the performance of the developed modules and their integration. Different speech recordings will be used to assess speech processing performance and speaker identity preservation. The results will be analyzed before proceeding to the final system implementation.
+
+\subsection{Work Remaining}
+
+While the foundational audio processing, dataset preparation, and speaker
+identity extraction components have been completed, and the Conformer-based
+restoration model and module integration are currently in progress, several
+major components of the proposed system remain to be developed before the
+pipeline can function end-to-end. These remaining tasks correspond to Phases
+5 (partial) through 9 of the project timeline and are described below.
+
+1. VITS-Based Synthetic Target Generation Pipeline
+
+The VITS-based digital twin generation pipeline, required to produce
+pseudo-parallel clean speech targets from dysarthric transcripts and speaker
+embeddings, has not yet been implemented. This includes configuring a
+pretrained VITS model for speaker-conditioned synthesis, generating and
+validating synthetic clean utterances for the TORGO and UA-Speech
+transcripts, and establishing the supervisory target set needed to train the
+Conformer restoration model beyond its current state.
+ 
+
+2. HiFi-GAN Neural Vocoder Development
+
+The neural vocoder responsible for converting enhanced Mel spectrograms into
+playable waveforms has not yet been implemented. Remaining work includes
+integrating a HiFi-GAN generator with Multi-Receptive Field Fusion blocks,
+injecting speaker embedding conditioning into each residual block, training
+the Multi-Scale and Multi-Period discriminators, and validating output
+waveform quality against MOS and PESQ targets.
+
+3. Intent Classification Engine (BiLSTM)
+
+The BiLSTM-based emergency intent classifier has not yet been built. This
+includes implementing the two-layer bidirectional LSTM encoder, the temporal
+attention pooling mechanism, and the restricted ten-class emergency taxonomy
+(Help, Emergency, Pain, Fall, Doctor, Ambulance, Hospital, Danger, Cannot
+Breathe, Call Family). Calibration of the confidence thresholds --- including
+the asymmetric, recall-prioritized thresholding strategy and the lowered
+per-class threshold for critical intents such as ``Cannot Breathe'' --- also
+remains to be completed and validated.
+
+4. Alert and Notification System
+
+Development of the caregiver alert pipeline is yet to begin. This includes
+integrating push notification delivery, configuring Twilio-based SMS
+dispatch, and building the alert queue and session logging mechanisms shown
+in the Level 1 Data Flow Diagram, along with the audit-log storage required
+for clinical accountability.
+
+5. Model Compression and On-Device Optimization
+
+None of the three-stage compression pipeline (magnitude-based pruning,
+INT8/INT4 post-training quantization via GPTQ, and Huffman coding of weight
+storage) has yet been applied to the trained models. This work is required
+to bring the combined ECAPA-TDNN, Conformer, HiFi-GAN, and BiLSTM models
+within the memory and compute constraints of a standard consumer
+smartphone.
+
+5. Mobile Application Development
+
+The Flutter-based frontend and FastAPI backend integration remain to be
+developed. This includes building the audio acquisition and playback
+interface, the enrollment flow for capturing initial speaker utterances, the
+caregiver dashboard for reviewing logs and alerts, and the
+PostgreSQL/Redis data layer for storing user profiles, speaker embeddings,
+and session history.
+
+\chapter{OUTPUT}
+
+
+\subsection{Audio Acquisition and Preprocessing Output}
+
+The Audio Acquisition and Preprocessing modules produce a session-level
+visualization for each recorded session, allowing the behaviour of the
+voice activity detector to be inspected directly against the acquired
+waveform. For a given session, the continuous 16~kHz waveform captured
+from the microphone is plotted alongside frame-level Voice Activity
+Detection (VAD) decisions, with speech-labeled frames highlighted to
+indicate the regions the segmenter identified as voiced. This provides a
+visual record of how the VAD engine tracks speech activity across a
+session, including brief pauses and irregular pacing characteristic of
+dysarthric speech. Figures~\ref{fig:session-plot-1}
+through~\ref{fig:session-plot-3} present representative session plots
+obtained from three separate recording sessions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Graphics/session_plot_1.png}
+    \caption{Session plot showing acquired waveform with VAD-detected speech regions highlighted}
+    \label{fig:session-plot-1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Graphics/session_plot_2.png}
+    \caption{Session plot showing acquired waveform with VAD-detected speech regions highlighted}
+    \label{fig:session-plot-2}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Graphics/session_plot_3.png}
+    \caption{Session plot showing acquired waveform with VAD-detected speech regions highlighted}
+    \label{fig:session-plot-3}
+\end{figure}

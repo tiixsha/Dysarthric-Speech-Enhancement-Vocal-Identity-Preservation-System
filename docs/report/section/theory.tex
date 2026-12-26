@@ -1,0 +1,640 @@
+\chapter{RELATED THEORY}
+
+% This chapter presents the theoretical foundations underlying the DysarthriaClear
+% system. The concepts are organised from the signal level upward: acoustic signal
+% processing, spectral feature representation, speaker identity modelling, sequence
+% modelling for speech restoration, neural waveform synthesis, and intent
+% classification. Each section describes the general principles of the concept before
+% connecting it to its role in the pipeline.
+
+\section{Acoustic Signal Processing}
+
+\subsection{Pulse Code Modulation and Sampling Theory}
+
+Speech captured by a microphone is a continuous-time, continuous-amplitude
+pressure waveform. To process it digitally, the waveform must be converted into
+a discrete sequence of numerical values through sampling and quantisation, a
+process standardised as Pulse Code Modulation (PCM). The theoretical basis for
+this conversion is the Nyquist--Shannon sampling theorem, which states that a
+band-limited signal with maximum frequency $f_{\max}$ can be perfectly
+reconstructed from samples taken at a rate $f_s \geq 2f_{\max}$. Because the
+energy of human speech is concentrated below 8\,kHz, a sampling rate of
+16\,kHz satisfies this criterion exactly and is the standard adopted by
+dysarthric speech corpora including TORGO \cite{rudzicz2012torgo} and UA-Speech
+\cite{kim2008ua}.
+
+Quantisation maps each sample amplitude to one of $2^{B}$ discrete levels,
+where $B$ is the bit depth. At $B = 16$, the signal-to-quantisation-noise
+ratio is approximately $98$\,dB, which is sufficient for capturing the full
+dynamic range of speech without perceptible distortion. The resulting PCM
+stream forms the entry point of every subsequent processing stage.
+
+\subsection{Voice Activity Detection}
+
+Continuous audio streams contain a mixture of speech and non-speech segments.
+Voice Activity Detection (VAD) is the binary classification task of labelling
+each short temporal frame as either speech or silence. The problem is
+non-trivial because dysarthric speakers exhibit irregular pausing, reduced
+loudness, and atypical spectral profiles that cause energy-threshold detectors
+to produce false negatives.
+
+Frame-level VAD methods typically compute a set of acoustic features per
+frame, most commonly short-time energy, zero-crossing rate, and spectral
+flatness, and apply a decision rule to each. The WebRTC VAD implementation
+used in this project applies a Gaussian Mixture Model (GMM) over these
+features and classifies frames at 10\,ms resolution. Operating in its most
+aggressive mode, the detector minimises false positives at the cost of
+occasionally discarding very soft speech frames. This trade-off is acceptable
+in the present application because transmitting silence frames to computationally expensive downstream models would impose unnecessary latency.
+
+\subsection{Pre-emphasis and Spectral Balancing}
+
+The spectral envelope of speech is not flat: low-frequency components
+associated with the glottal source carry substantially more energy than the
+high-frequency fricative and stop consonant bursts that encode phonetic
+distinctions. Pre-emphasis is a first-order high-pass filtering operation that
+partially compensates for this imbalance. The filter is described by the
+transfer function in equation 3.1 
+
+\begin{equation}
+    H(z) = 1 - \alpha z^{-1}, \quad \alpha \approx 0.97,
+    \label{eq:pre-emphasis}
+\end{equation}
+
+\noindent which attenuates the DC component and the low-frequency slope of the
+spectrum while leaving high-frequency content unaffected. The practical effect
+is that fricative consonants such as /s/, /f/, and /\textesh/ become more
+prominent relative to voiced vowels, which improves the numerical conditioning
+of feature extraction algorithms that assume a roughly uniform spectral
+distribution.
+
+\subsection{Noise Suppression: Wiener Filtering}
+
+Wiener filtering is a classical minimum mean-square-error (MMSE) approach to
+separating a signal of interest from additive noise when statistical knowledge
+of both processes is available. Given the power spectral density of clean
+speech $S_{ss}(f)$ and noise $S_{nn}(f)$, the optimal Wiener gain function is given by equation 3.2
+
+\begin{equation}
+    G(f) = \frac{\text{SNR}(f)}{1 + \text{SNR}(f)},
+    \quad \text{where} \quad \text{SNR}(f) = \frac{S_{ss}(f)}{S_{nn}(f)}.
+    \label{eq:wiener}
+\end{equation}
+
+At frequency bins where the speech signal dominates ($\text{SNR}(f) \gg 1$),
+$G(f) \to 1$ and the signal passes through unaltered. At bins dominated by
+noise ($\text{SNR}(f) \ll 1$), $G(f) \to 0$ and the output is suppressed.
+Because the true spectral densities are unknown in practice, they are
+estimated from short-time frames using recursive averaging. The resulting
+adaptive Wiener filter yields a 10--15\,dB improvement in signal-to-noise
+ratio, which is critical for preparing degraded dysarthric speech for
+reliable feature extraction.
+
+\section{Spectral Feature Representations}
+
+\subsection{Short-Time Fourier Transform}
+
+Speech is a quasi-stationary process: its statistical properties remain
+approximately constant over windows of 20--30\,ms but change substantially
+over longer durations due to the movement of the articulators. The Short-Time
+Fourier Transform (STFT) exploits this property by applying the Discrete
+Fourier Transform (DFT) to overlapping short segments of the signal rather
+than to the entire recording. For a signal $x[n]$, the STFT is mathematically defined in equation 3.3
+
+\begin{equation}
+    X[m, k] = \sum_{n=0}^{N-1} x[n + mH] \, w[n] \, e^{-j2\pi kn/N},
+    \label{eq:stft}
+\end{equation}
+
+\noindent where $w[n]$ is an analysis window (commonly the Hann window), $N$
+is the FFT size, $H$ is the hop length, $m$ is the frame index, and $k$ is
+the frequency bin index. The magnitude squared $|X[m,k]|^2$ constitutes the
+power spectrogram, a two-dimensional time--frequency representation that
+exposes the evolution of spectral energy across time.
+
+\subsection{Mel Filterbanks and Log-Mel Spectrograms}
+
+The linear frequency axis of the STFT does not align with the perceptual
+sensitivity of the human auditory system, which resolves frequency
+differences more precisely at low frequencies than at high frequencies. The
+Mel scale is an empirically derived psychoacoustic scale that approximates
+this non-linear sensitivity. The Mel frequency corresponding to a linear
+frequency $f$ (in Hz) is given by equation 3.4
+
+\begin{equation}
+    m = 2595 \log_{10}\!\left(1 + \frac{f}{700}\right).
+    \label{eq:mel}
+\end{equation}
+
+A Mel filterbank consists of $M$ overlapping triangular bandpass filters
+spaced uniformly on the Mel scale. Multiplying the power spectrogram by this
+filterbank matrix and taking the logarithm produces the Log-Mel spectrogram,
+a compact representation of shape $[M \times T]$. The logarithm serves two
+purposes: it compresses the dynamic range of spectral energies, which span
+several orders of magnitude, into a range more amenable to gradient-based
+optimisation; and it converts the multiplicative effect of the vocal tract
+filter into an additive offset, partially decoupling the source and filter
+contributions. Log-Mel spectrograms with $M = 80$ filterbanks are the
+standard input representation for modern neural speech models including
+Conformer \cite{gulati2020conformer} and HiFi-GAN \cite{kong2020hifigan}.
+
+\subsection{Mel-Frequency Cepstral Coefficients}
+
+Mel-Frequency Cepstral Coefficients (MFCCs) are derived from the Log-Mel
+spectrogram by applying the Discrete Cosine Transform (DCT) as seen in equation 3.5
+
+\begin{equation}
+    c_n = \sum_{m=1}^{M} \log S_m \cdot \cos\!\left[\frac{\pi n}{M}
+    \left(m - \frac{1}{2}\right)\right], \quad n = 0, 1, \ldots, C-1,
+    \label{eq:mfcc}
+\end{equation}
+
+\noindent where $S_m$ is the energy in the $m$-th Mel filterbank channel and
+$C$ is the number of retained coefficients. The DCT decorrelates the filterbank
+outputs, concentrating the majority of the spectral information in the first
+few coefficients and discarding redundant inter-channel correlations. In
+practice, 13--40 base coefficients are computed, and these are augmented with
+first-order ($\Delta$) and second-order ($\Delta\Delta$) temporal differences
+to capture the dynamic trajectory of the spectrum. This produces a
+120-dimensional feature matrix per utterance that encodes both the static
+spectral shape and its rate of change, which are informative cues for speaker
+identity \cite{desplanques2020ecapa}.
+
+\section{Speaker Identity Modelling}
+
+\subsection{The Speaker Verification Problem}
+
+Speaker verification is the task of determining whether two speech utterances
+originate from the same person. The standard approach is to train a neural
+network to map variable-length utterances to fixed-dimensional vectors, called
+speaker embeddings, such that embeddings from the same speaker are close under
+a cosine or Euclidean distance metric and embeddings from different speakers
+are far apart. Formally, given a scoring function $s(\mathbf{e}_1,
+\mathbf{e}_2) = \cos(\mathbf{e}_1, \mathbf{e}_2)$, the system accepts a
+claimed identity if $s > \tau$ for some threshold $\tau$ and rejects it
+otherwise. The ability to extract a discriminative embedding vector is the
+foundation of the identity preservation mechanism in DysarthriaClear, since
+the same embedding is used to condition the restoration and synthesis
+components so that the output speech retains the unique timbre of the original
+speaker.
+
+\subsection{Time Delay Neural Networks and x-vectors}
+
+Time Delay Neural Networks (TDNNs) were originally developed for acoustic
+modelling in automatic speech recognition and were later adapted for speaker
+verification. A TDNN layer at context offset $d$ computes an affine
+transformation of the activations from frame $t-d$ to $t+d$, thereby
+capturing temporal context without the sequential dependencies that make
+recurrent networks slow to train. Stacking multiple TDNN layers with
+increasing context offsets allows the network to accumulate information over
+progressively longer time spans. The x-vector system of Snyder et al.\ is a
+prominent example: frame-level TDNN features are aggregated by a statistics
+pooling layer that computes the mean and standard deviation of activations
+across all frames, and these statistics are projected to produce a single
+fixed-length utterance embedding \cite{desplanques2020ecapa}.
+
+\subsection{Channel Attention and the ECAPA-TDNN Architecture}
+
+\begin{figure}[ht]
+        \centering
+            \includegraphics[width=0.5\textwidth, center]{Graphics/TDNN.png}
+            \caption{ECAPA-TDNN Architecture}
+            \cite{desplanques2020ecapa}
+            \end{figure}
+
+
+The ECAPA-TDNN (Emphasized Channel Attention, Propagation and Aggregation in
+TDNN) architecture \cite{desplanques2020ecapa} extends the basic x-vector framework
+with three principal enhancements that improve the quality of the learned
+speaker embedding. First, Squeeze-and-Excitation Residual blocks (SE-Res2Blocks)
+replace the standard TDNN layers. Within each block, a Res2Net module captures
+multi-scale temporal context by processing the input through parallel branches
+with different dilated convolution rates, and a Squeeze-and-Excitation (SE)
+sub-module learns channel-wise attention weights by computing a global
+descriptor from the channel activations and applying a sigmoid-gated rescaling
+to emphasise informative channels and suppress irrelevant ones.
+
+Second, the multi-layer feature aggregation mechanism propagates a channel-wise
+summary of all preceding layers into each subsequent layer, allowing the network
+to selectively reuse low-level spectral features at higher levels. Third,
+Attentive Statistics Pooling replaces the mean-only pooling of earlier systems
+by computing a frame-level attention score $e_t$ for each time step and
+weighting the pooled mean and standard deviation accordingly as shown by equation 3.6
+
+\begin{equation}
+    \mathbf{\mu} = \sum_t \alpha_t \mathbf{h}_t, \qquad
+    \boldsymbol{\sigma} = \sqrt{\sum_t \alpha_t \mathbf{h}_t^2 -
+    \mathbf{\mu}^2},
+    \label{eq:attentive-pool}
+\end{equation}
+
+\noindent where $\alpha_t$ are softmax-normalised attention weights and
+$\mathbf{h}_t$ are frame-level hidden states. The concatenated vector
+$[\mathbf{\mu}; \boldsymbol{\sigma}]$ is projected to a 192-dimensional
+embedding and L2-normalised onto a unit hypersphere, ensuring that cosine
+similarity is a well-defined and bounded similarity measure.
+
+\subsection{Transfer Learning for Speaker Representation}
+
+Training a speaker encoder requires a corpus with a very large number of
+distinct speakers so that the model generalises to unseen identities.
+Chung et al.\ \cite{chung2018transfer} demonstrated that an embedding model
+pre-trained on a speaker verification task using a large-scale dataset such
+as VoxCeleb2 can be transferred directly to a multi-speaker text-to-speech
+system, where it conditions the synthesis model on the target speaker's
+identity without any fine-tuning on the synthesis corpus. This principle of
+decoupling speaker identity from linguistic content is central to the identity
+preservation goal of DysarthriaClear: the speaker encoder learns a
+noise-invariant representation from hundreds of thousands of speakers, and
+this representation is then applied to condition the restoration model on the
+dysarthric user's unique vocal characteristics.
+
+\section{Sequence-to-Sequence Modelling for Speech}
+
+\subsection{Encoder-Decoder Architecture}
+
+The sequence-to-sequence (seq2seq) framework maps an input sequence
+$\mathbf{X} = (\mathbf{x}_1, \ldots, \mathbf{x}_{T_x})$ to an output
+sequence $\mathbf{Y} = (\mathbf{y}_1, \ldots, \mathbf{y}_{T_y})$ of
+potentially different length. An encoder network summarises the input into a
+contextual representation, and a decoder network produces the output
+autoregressively, conditioning each output token on the encoder representation
+and on all previously generated output tokens. The encoder-decoder structure
+was adopted for speech synthesis and enhancement tasks because speech
+restoration inherently involves a length mismatch: articulatory imprecision
+in dysarthria causes duration distortions that mean the input and target
+spectrogram sequences are not frame-aligned. The decoder can implicitly learn
+the alignment through attention mechanisms rather than requiring pre-specified
+time warping.
+
+\subsection{Self-Attention and the Transformer}
+
+The Transformer architecture, introduced by Vaswani et al.\ \cite{vaswani2017attention}, replaced recurrence with a self-attention mechanism that computes dependencies between all pairs of positions in the sequence in parallel. Given a query matrix $\mathbf{Q}$, a key matrix
+$\mathbf{K}$, and a value matrix $\mathbf{V}$ derived from the input by
+learned linear projections, scaled dot-product attention is given by equation 3.7
+
+\begin{equation}
+    \text{Attention}(\mathbf{Q}, \mathbf{K}, \mathbf{V})
+    = \text{softmax}\!\left(\frac{\mathbf{Q}\mathbf{K}^\top}{\sqrt{d_k}}\right)
+    \mathbf{V},
+    \label{eq:attention}
+\end{equation}
+
+\noindent where $d_k$ is the dimensionality of the key vectors and the
+$1/\sqrt{d_k}$ scaling prevents the dot products from growing into regions
+where the softmax gradient vanishes. Multi-Head Attention applies $h$
+independent attention heads in parallel, each learning to attend to a
+different type of relational pattern, and concatenates their outputs. The
+Transformer processes all time steps simultaneously, which enables
+parallelisation during training and allows the model to capture long-range
+dependencies that are difficult for recurrent networks to learn in long
+sequences.
+
+\subsection{The Conformer Architecture}
+
+\begin{figure}[ht]
+        \centering
+            \includegraphics[width=1\textwidth, center]{Graphics/Conformer.png}
+            \caption{Conformer Architecture}
+            \cite{gulati2020conformer}
+            \end{figure}
+
+Despite the strength of the Transformer in capturing global context, it
+cannot efficiently model local acoustic patterns such as phoneme transitions
+because attention is position-agnostic. The Conformer \cite{gulati2020conformer}
+addresses this limitation by interleaving multi-head self-attention with
+depthwise convolution in a specific block structure. Each Conformer block
+applies four sub-layers in sequence: a half-step feed-forward module, a
+multi-head self-attention module with relative positional encoding, a
+depthwise separable convolution module with batch normalisation, and a
+final half-step feed-forward module. The output of each sub-layer is
+combined with its input through a residual connection.
+
+The convolution module uses a pointwise convolution followed by a gated
+linear unit (GLU), a depthwise convolution, batch normalisation, and a
+second pointwise convolution. The depthwise convolution kernel operates
+over a fixed local window and captures temporal correlations at scales
+corresponding to individual phonemes and short phoneme sequences, precisely
+the sub-phonemic detail that is distorted in dysarthric speech. The
+combination of local and global modelling in a single block makes the
+Conformer a particularly suitable backbone for the speech restoration task.
+To satisfy the 300\,ms real-time latency constraint, the encoder depth is
+reduced from the standard 12 layers to 6--8 layers.
+
+\subsection{Feature-wise Linear Modulation}
+
+Feature-wise Linear Modulation (FiLM) is a conditioning mechanism that
+allows an external vector to modulate the internal activations of a neural
+network in a spatially and channel-wise manner. Given a conditioning vector
+$\mathbf{e}$ (such as a speaker embedding), FiLM learns two affine
+transformation parameters $\boldsymbol{\gamma}(\mathbf{e})$ and
+$\boldsymbol{\beta}(\mathbf{e})$ and applies them to the intermediate
+feature map $\mathbf{F}$ which equation 3.8 shows. 
+
+\begin{equation}
+    \text{FiLM}(\mathbf{F} \mid \mathbf{e})
+    = \boldsymbol{\gamma}(\mathbf{e}) \odot \mathbf{F}
+    + \boldsymbol{\beta}(\mathbf{e}),
+    \label{eq:film}
+\end{equation}
+
+\noindent where $\odot$ denotes element-wise multiplication. Because
+$\boldsymbol{\gamma}$ and $\boldsymbol{\beta}$ are conditioned on the
+speaker embedding, the transformation learns to shift and scale the feature
+distribution in a speaker-specific direction. This allows the restoration
+model to produce outputs whose acoustic characteristics reflect the target
+speaker's identity without requiring separate model parameters per speaker.
+FiLM conditioning is applied to each Conformer block so that speaker
+information permeates the full depth of the network.
+
+\section{Synthetic Parallel Data Generation}
+
+\subsection{The Parallel Data Problem in Dysarthric Speech}
+
+Supervised training of a speech restoration model requires pairs of degraded
+input speech and the corresponding clean target speech from the same speaker
+uttering the same content. Such parallel corpora do not exist in the
+dysarthric speech domain: it is not possible to record a speaker both with
+and without dysarthria. This data scarcity problem fundamentally limits the
+direct application of supervised learning methods. The TORGO \cite{rudzicz2012torgo}
+and UA-Speech \cite{kim2008ua} databases contain annotated dysarthric
+recordings but do not include clean counterparts from the same individuals.
+
+\subsection{Variational Autoencoders and Conditional Generation}
+
+A Variational Autoencoder (VAE) is a generative model that learns to encode
+observed data $\mathbf{x}$ into a distribution over a continuous latent space
+$\mathbf{z}$ and then reconstruct $\mathbf{x}$ from samples of that
+distribution. The training objective is the Evidence Lower Bound (ELBO) which can be computed as given in equation 3.9
+
+\begin{equation}
+    \mathcal{L}_{\text{ELBO}} = \mathbb{E}_{q(\mathbf{z}|\mathbf{x})}
+    [\log p(\mathbf{x}|\mathbf{z})]
+    - D_{\mathrm{KL}}(q(\mathbf{z}|\mathbf{x}) \,\|\, p(\mathbf{z})),
+    \label{eq:elbo}
+\end{equation}
+
+\noindent where $q(\mathbf{z}|\mathbf{x})$ is the approximate posterior, $p(\mathbf{x}|\mathbf{z})$ is the decoder likelihood, and $D_{\mathrm{KL}}$
+is the Kullback-Leibler divergence that regularises the latent space toward
+a standard Gaussian prior. Conditional VAEs (CVAEs) extend this by
+conditioning both the encoder and decoder on an external variable, enabling
+generation of samples whose characteristics are controlled by the condition.
+
+\subsection{End-to-End Text-to-Speech with VITS}
+
+VITS (Variational Inference with adversarial learning for end-to-end
+Text-to-Speech) \cite{kim2021vits} is a conditional VAE that directly generates
+raw waveforms from phoneme sequences in a single forward pass, bypassing the
+two-stage pipeline of earlier TTS systems that first predict a spectrogram
+and then apply a vocoder. VITS incorporates a normalising flow module to
+transform the latent distribution and an adversarial discriminator to improve
+perceptual quality. When conditioned on a speaker embedding, VITS generates
+speech that carries both the linguistic content of the transcript and the
+vocal identity encoded in the embedding.
+
+In the present project, VITS serves as a synthetic target generation
+mechanism: given the transcript of a dysarthric utterance and the speaker
+embedding extracted from that utterance, VITS generates a clean, fluent
+rendering of the same content in a voice that approximates the speaker's
+own identity. These synthetic clean utterances serve as the supervisory
+targets for training the restoration model, effectively creating a
+pseudo-parallel corpus that circumvents the fundamental data scarcity
+problem.
+
+\section{Neural Waveform Synthesis}
+
+\subsection{The Vocoder Problem}
+
+A vocoder is a system that converts a parametric acoustic representation
+such as a Mel spectrogram back into a time-domain waveform. The inversion
+problem is under-determined: many waveforms produce the same magnitude
+spectrogram because the short-time phase is discarded during feature
+extraction. Classical vocoders such as Griffin-Lim iterate to estimate the
+phase but produce characteristic buzzy artefacts. Neural vocoders replace
+this iterative estimation with a learned generative model that directly
+outputs audio samples, conditioned on the input spectrogram and any
+auxiliary conditioning signals.
+
+\subsection{Generative Adversarial Networks}
+
+A Generative Adversarial Network (GAN) consists of a generator $G$ that
+maps a noise vector and optional conditioning information to a synthetic
+output, and a discriminator $D$ that attempts to distinguish real samples
+from generated ones. The two networks are trained jointly in a minimax game as in equation 3.10
+
+\begin{equation}
+    \min_G \max_D \; \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}}
+    [\log D(\mathbf{x})]
+    + \mathbb{E}_{\mathbf{z} \sim p(\mathbf{z})}
+    [\log(1 - D(G(\mathbf{z})))].
+    \label{eq:gan}
+\end{equation}
+
+In practice, the generator is also trained with additional reconstruction
+losses so that the output matches the conditioning spectrogram in addition to
+fooling the discriminator. The adversarial objective encourages the generator
+to produce outputs that are perceptually indistinguishable from real speech,
+which purely regression-based approaches tend to fail at because they minimise
+average spectral distance and produce over-smoothed, muffled waveforms.
+
+\subsection{HiFi-GAN: Multi-Scale and Multi-Period Discrimination}
+
+HiFi-GAN \cite{kong2020hifigan} is a GAN-based vocoder architecture designed to
+produce high-fidelity speech at speeds compatible with real-time inference.
+The generator is a fully convolutional network that upsamples the input
+Mel spectrogram by a total factor of 256 (corresponding to the ratio of
+the waveform sampling rate to the spectrogram hop length) through a series
+of transposed convolutions. After each upsampling stage, a Multi-Receptive
+Field Fusion (MRF) module applies several residual blocks in parallel, each
+with a different combination of dilation rates. The parallel branches capture
+acoustic structure at multiple temporal scales simultaneously, from the
+short pitch periods of voiced speech to the longer formant transitions of
+vowels.
+
+The discriminator of HiFi-GAN consists of two complementary sub-networks.
+The Multi-Scale Discriminator (MSD) applies three identical discriminators
+to the waveform at different sub-sampling factors (1$\times$, 2$\times$, and
+4$\times$), enabling each to specialise in tonal and spectral structure at a
+different temporal resolution. The Multi-Period Discriminator (MPD) reshapes
+the 1-D waveform into a 2-D array using several different periods $p$ and
+applies 2-D convolutions. Because the periodicity of voiced speech varies
+across different $p$ values, the set of MPDs collectively ensures that the
+generator cannot exploit any single periodic structure to fool the discriminator,
+which drives it toward producing waveforms with correct fundamental frequency
+and harmonic structure. Speaker embedding conditioning is injected into each
+residual block of the generator, ensuring that the synthesised waveform
+carries the vocal identity encoded in the embedding.
+
+\section{Recurrent Architectures and Intent Classification}
+
+\subsection{Recurrent Neural Networks and the Vanishing Gradient}
+
+Recurrent Neural Networks (RNNs) process sequential data by maintaining a
+hidden state $\mathbf{h}_t$ that is updated at each time step as a function
+of the current input $\mathbf{x}_t$ and the previous state. Mathematical expression for the hidden layer is as in equation 3.11
+
+\begin{equation}
+    \mathbf{h}_t = f(\mathbf{W}_h \mathbf{h}_{t-1}
+    + \mathbf{W}_x \mathbf{x}_t + \mathbf{b}),
+    \label{eq:rnn}
+\end{equation}
+
+where $f$ is a non-linear activation function and $\mathbf{W}_h$,
+$\mathbf{W}_x$, $\mathbf{b}$ are learned parameters. Vanilla RNNs suffer
+from the vanishing gradient problem: when backpropagated through many time
+steps, the gradient of the loss with respect to early hidden states is
+multiplied by the Jacobian of $f$ at each step. When the spectral radius of
+this Jacobian is less than one, the gradient decays exponentially, making it
+impossible to learn dependencies spanning more than a few dozen time steps.
+
+\subsection{Long Short-Term Memory}
+
+Long Short-Term Memory (LSTM) networks address the
+vanishing gradient problem by introducing a gated memory cell $\mathbf{c}_t$
+that can carry information across arbitrarily long sequences with a path of
+constant gradient magnitude. The LSTM update equations are listed from 3.12 to 3.17
+
+\begin{align}
+    \mathbf{i}_t &= \sigma(\mathbf{W}_i [\mathbf{h}_{t-1}; \mathbf{x}_t] + \mathbf{b}_i), \label{eq:lstm-i} \\
+    \mathbf{f}_t &= \sigma(\mathbf{W}_f [\mathbf{h}_{t-1}; \mathbf{x}_t] + \mathbf{b}_f), \label{eq:lstm-f} \\
+    \mathbf{o}_t &= \sigma(\mathbf{W}_o [\mathbf{h}_{t-1}; \mathbf{x}_t] + \mathbf{b}_o), \label{eq:lstm-o} \\
+    \tilde{\mathbf{c}}_t &= \tanh(\mathbf{W}_c [\mathbf{h}_{t-1}; \mathbf{x}_t] + \mathbf{b}_c), \label{eq:lstm-c-tilde} \\
+    \mathbf{c}_t &= \mathbf{f}_t \odot \mathbf{c}_{t-1} + \mathbf{i}_t \odot \tilde{\mathbf{c}}_t, \label{eq:lstm-c} \\
+    \mathbf{h}_t &= \mathbf{o}_t \odot \tanh(\mathbf{c}_t), \label{eq:lstm-h}
+\end{align}
+
+\noindent where $\mathbf{i}_t$, $\mathbf{f}_t$, and $\mathbf{o}_t$ are the
+input, forget, and output gates respectively, $\sigma$ is the sigmoid
+activation, and $\odot$ denotes element-wise multiplication. The forget gate
+$\mathbf{f}_t$ learns when to erase memory, the input gate $\mathbf{i}_t$
+learns when to write new information to the cell, and the output gate
+$\mathbf{o}_t$ controls which information from the cell state is exposed as
+the hidden state. The additive update to $\mathbf{c}_t$ in
+Equation~\ref{eq:lstm-c} provides an unobstructed gradient path that avoids
+exponential decay.
+
+\subsection{Bidirectional LSTMs}
+
+A unidirectional LSTM processes the sequence strictly from left to right,
+meaning that the hidden state at time $t$ has access only to past context.
+For classification tasks applied to a complete utterance, future context is
+equally informative. A Bidirectional LSTM (BiLSTM) addresses this by running
+two independent LSTM layers over the same sequence in opposite directions and
+concatenating their hidden states at each time step ,as shown by equation 3.18
+
+\begin{equation}
+    \mathbf{h}_t = [\overrightarrow{\mathbf{h}}_t \; ; \; \overleftarrow{\mathbf{h}}_t],
+    \label{eq:bilstm}
+\end{equation}
+
+\noindent where $\overrightarrow{\mathbf{h}}_t$ is the forward hidden state
+and $\overleftarrow{\mathbf{h}}_t$ is the backward hidden state. The
+resulting representation at each frame incorporates the full sequential
+context of the utterance, which improves classification accuracy on tasks
+where discriminative acoustic events may appear anywhere in the sequence.
+        \begin{figure}[ht]
+        \centering
+            \includegraphics[width=1.0\textwidth, center]{Graphics/Architecture of Bi-LSTM.png}
+            \caption{Architecture of Bi-LSTM}
+            \cite{alharbi2021deep}
+            \end{figure}
+
+\subsection{Temporal Attention Pooling}
+
+Not all frames of an utterance contribute equally to the intent it expresses.
+Attention-based pooling allows the model to compute a weighted average of the
+frame-level BiLSTM hidden states, where the weights reflect the relevance of
+each frame to the classification decision.
+
+\begin{equation}
+    \mathbf{u} = \sum_{t=1}^{T} \alpha_t \mathbf{h}_t, \quad
+    \alpha_t = \frac{\exp({\mathbf{v}^\top \mathbf{h}_t})}
+    {\sum_{t'} \exp({\mathbf{v}^\top \mathbf{h}_{t'}})},
+    \label{eq:temporal-attention}
+\end{equation}
+
+\noindent where $\mathbf{v}$ is a learned context vector. The pooled
+representation $\mathbf{u}$ is then passed to a softmax classification head.
+By concentrating the classification on informative segments, temporal
+attention improves recall for safety-critical intent classes that may be
+expressed only in a brief portion of the utterance.
+
+\subsection{Narrow-Scope Intent Classification}
+
+Larson et al.\ \cite{larson2019intent} demonstrated that restricting an intent
+classifier to a small, well-defined set of classes significantly improves
+recall and reduces out-of-scope confusions compared to large-vocabulary
+classifiers. This finding is particularly relevant for safety-critical
+applications, where a missed detection of an emergency utterance carries
+severe consequences. When the classification head is trained on only ten
+high-priority emergency intent classes, the model allocates its capacity to
+learning fine-grained discriminative features within that closed set rather
+than distributing capacity across hundreds of loosely related intents. The
+one-hot label encoding of the ten classes and the cross-entropy loss function
+ensure that the posterior probability over the ten classes sums to one,
+providing well-calibrated confidence scores that can be thresholded to
+control the false positive and false negative rates independently.
+
+\section{Model Compression for On-Device Inference}
+
+\subsection{The Efficiency-Accuracy Trade-off at the Edge}
+
+Deploying deep learning models on a smartphone requires satisfying strict
+constraints on memory footprint, computational throughput, and energy
+consumption that do not apply to server-side deployments. A model that
+achieves high accuracy during training may be too large to load into the
+working memory of a mobile device or too slow to process a 10\,ms audio
+frame within the real-time budget. Model compression techniques reduce the
+size and computational cost of a trained model with minimal degradation of
+task performance, making it possible to run neural networks on hardware with
+limited resources \cite{han2015deep}.
+
+\subsection{Weight Pruning}
+
+Pruning removes parameters from a trained network that contribute minimally
+to the output. Magnitude-based unstructured pruning sets weights whose
+absolute value falls below a threshold $\tau$ to zero. After pruning, the
+network is fine-tuned to recover accuracy lost by the removal. If the
+resulting zero weights are stored in a sparse format, the memory requirement
+is reduced proportionally to the pruning ratio. Structured pruning removes
+entire filters or attention heads rather than individual weights, yielding
+sparse computation graphs that can be accelerated without specialised sparse
+matrix hardware.
+
+\subsection{Quantisation}
+
+Quantisation reduces the numerical precision of model weights and activations
+from the 32-bit floating point format used during training to a lower-precision
+format such as 8-bit integer (INT8) or 4-bit integer (INT4). At INT8, the
+memory requirement of each parameter is reduced by a factor of four relative
+to FP32. The quantisation of a floating-point value $w$ to $b$ bits is given by equation 3.20
+
+\begin{equation}
+    \hat{w} = \text{round}\!\left(\frac{w}{s}\right) \cdot s, \quad
+    s = \frac{w_{\max} - w_{\min}}{2^b - 1},
+    \label{eq:quantisation}
+\end{equation}
+
+\noindent where $s$ is the quantisation scale. Post-training quantisation
+(PTQ) applies this transformation to a fully trained model without additional
+training, using a small calibration dataset to estimate the dynamic range of
+each layer. Frantar et al.\ \cite{frantar2022gptq} demonstrated that accurate PTQ
+is achievable even for very large transformer-based models using the GPTQ
+algorithm, which minimises the layer-wise reconstruction error under the
+quantisation constraint. This makes INT4 quantisation a practically viable
+final step in the model compression pipeline for smartphone deployment.
+
+\subsection{Huffman Coding for Weight Storage}
+
+After pruning and quantisation, the remaining non-zero quantised weights
+exhibit a non-uniform distribution: a small number of quantisation levels
+account for the majority of the weight values. Huffman coding exploits this
+statistical redundancy by assigning shorter binary codewords to more frequent
+values and longer codewords to rare values. The expected codeword length per
+symbol is bounded by the Shannon entropy of the value distribution, and in
+practice Huffman-coded weight storage achieves a further 20--30\% reduction
+in file size relative to uniform-width encoding of the quantised values
+\cite{han2015deep}. The combination of pruning, quantisation, and Huffman coding
+constitutes the three-stage deep compression pipeline that makes it feasible
+to store and execute the full DysarthriaClear pipeline on a consumer
+smartphone without specialised neural processing hardware.

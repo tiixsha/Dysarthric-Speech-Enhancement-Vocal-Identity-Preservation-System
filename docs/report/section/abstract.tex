@@ -1,0 +1,11 @@
+\pagenumbering{roman}
+\setcounter{page}{1}
+\chapter*{ABSTRACT}
+
+\addcontentsline{toc}{chapter}{ABSTRACT}
+Dysarthria is a motor speech disorder arising from neurological damage caused by conditions such as stroke, cerebral palsy, amyotrophic lateral sclerosis, and Parkinson's disease, leaving affected individuals with severely reduced speech intelligibility and consequently diminished quality of life. Existing assistive solutions either eliminate the speaker's natural voice entirely or depend on expensive specialized hardware that is impractical for everyday use. This project addresses these limitations by building a fully software-based, real-time pipeline that runs on a standard consumer smartphone and transforms dysarthric speech into clear, intelligible audio while faithfully preserving the speaker's unique vocal identity. This project operates through a cascaded deep learning architecture spanning eight sequential stages, where raw speech is preprocessed, decomposed into Log-Mel spectrograms and MFCC matrices, and passed through an ECAPA-TDNN speaker identity encoder to extract a 192-dimensional vocal fingerprint. A VITS-based synthetic target generation pipeline resolves the near-total absence of parallel dysarthric-clean speech pairs, while a slimmed Conformer sequence-to-sequence model maps dysarthric features to enhanced spectrograms via FiLM speaker conditioning within the 300 ms latency constraint, and HiFi-GAN subsequently synthesizes a perceptually natural waveform. The project also incorporates a BiLSTM intent classifier restricted to ten high-priority emergency classes, with confirmed detections triggering caregiver notifications. This project is anticipated to achieve a Word Error Rate below 20 percent, a Mean Opinion Score above 3.8 for naturalness, a speaker embedding cosine similarity exceeding 0.85, and an emergency intent recall above 95 percent, all within an end-to-end latency of under 300 milliseconds on a standard consumer smartphone.
+
+%New Paragraph
+\par
+\textbf{Keywords:} Dysarthric speech enhancement, vocal identity preservation, ECAPA-TDNN, Conformer, HiFi-GAN, VITS synthetic target generation, emergency intent detection, real-time edge inference.
+
