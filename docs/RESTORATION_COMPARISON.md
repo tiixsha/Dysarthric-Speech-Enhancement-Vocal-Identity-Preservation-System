@@ -1,8 +1,8 @@
 # Speech Restoration Comparison: Mel-to-Mel Conformer vs. Recognise-then-Resynthesize
 
 **Project:** Dysarthric Speech Enhancement and Vocal Identity Preservation System  
-**Branch:** `step6-restoration`  
-**Updated:** 2026-12-22
+**Branch:** `feat/asr-resynthesis` (first written on `step6-restoration`)  
+**Updated:** 2026-12-26
 
 ---
 
@@ -10,7 +10,7 @@
 
 Two **Mel-to-Mel Conformer** restoration designs were trained and evaluated on TORGO/UA-Speech, and both **degraded intelligibility relative to the raw recordings** (`50–100%` WER vs. `21%` raw on unseen speaker `F03`). A preprocessing diagnosis also revealed that **RNNoise**, **pre-emphasis**, and **Wiener filtering** added `+9.1` WER points on clean TORGO speech before restoration even ran.
 
-Switching to the planned **Recognise → Resynthesize** fallback (clean `DC + -23 LUFS` preprocessing → `whisper-small.en` ASR → `YourTTS` speaker-conditioned resynthesis) cut **unseen-speaker sentence WER from `50%` (best Conformer) down to `23.5%` (`ASR WER: 18.1%`)** with **`SECS = 0.3389`** — **zero fine-tuning performed yet**.
+Switching to the planned **Recognise → Resynthesize** fallback (`whisper-small.en` ASR → `YourTTS` speaker-conditioned resynthesis; the raw recording is sent to Whisper with no preprocessing) was evaluated on 135 held-out clips (45 per group, sentences of at least 4 words, a 30 s joined voice sample per speaker). With the **untrained** Whisper, the final-audio WER is `22.5%` on the unseen speaker `F03` (new sentences) and `49.4%` on the seven known speakers (new sentences). Encoder-only fine-tuning of Whisper (best epoch 3 of 5) lowered the known-speaker WER to `40.0%` but **raised** `F03`'s to `32.1%`, so the untrained recogniser is the safer default for unseen speakers. Voice similarity is unchanged by the fine-tuning (SECS `0.34–0.41`).
 
 ---
 
@@ -23,16 +23,38 @@ Switching to the planned **Recognise → Resynthesize** fallback (clean `DC + -2
 | **Conformer Design 1 (Mel-to-Mel, length-predicted)** | TORGO test (`25` epochs) | `99–100%` | — | — | Output was unintelligible buzz; linear alignment averaged mismatched frames |
 | **Conformer Design 2 (HuBERT-aligned, best epoch 3)** | `F03`, new sentences (`n=45`, `whisper-small.en`) | `50%` | `0.32` | — | Overfit after epoch 9; training speakers worsened `44% → 70%` |
 | **Conformer Design 2 (final epoch 24)** | `F03`, new sentences (`n=45`, `whisper-small.en`) | `67%` | `0.10` | — | Severe overfitting and collapse in speaker identity |
-| **Recognise (`whisper-small.en`) → Resynthesize (`YourTTS`)** | `F03`, `min_words=4` (`n=30`, zero-shot, **4 s ref**) | **`23.5%`** (`ASR: 18.1%`) | **`0.3389`** | `764.7 ms` | **No fine-tuning yet;** DC + LUFS preprocessing only |
+| **Recognise (untrained `whisper-small.en`) → Resynthesize (`YourTTS`)** | `F03`, new sentences (`n=45`, ≥ 4 words, 30 s voice sample) | **`22.5%`** (transcript: `19.4%`) | **`0.386`** | `≈0.7 s` | Raw audio sent to Whisper (no preprocessing) |
+| **Recognise (encoder-trained `whisper-small.en`, epoch 3) → Resynthesize (`YourTTS`)** | `F03`, new sentences (`n=45`, ≥ 4 words, 30 s voice sample) | `32.1%` (transcript: `26.5%`) | `0.393` | `0.73 s` | Fine-tuning raised WER on the unseen speaker |
 
 > **Note on SECS ceiling:** Across real TORGO recordings, same-speaker ECAPA-TDNN cosine similarity is `0.46–0.59` (mean `0.55`, `F03 = 0.50`). The proposal's `0.85` target exceeds what real recordings achieve with this speaker encoder, so SECS should be reported relative to the empirical real-recording ceiling.
+
+### 2.1 Recognise → Resynthesize, all test groups (135 clips)
+
+Sentences of at least 4 words; WER is corpus-level with each clip capped at 100%. *Transcript* WER is Whisper's text against the reference; *output* WER re-transcribes the final YourTTS audio with the **untrained** `whisper-small.en`. SECS is against the speaker's voiceprint, built from clips used nowhere else.
+
+| Test group (n=45 each) | Whisper | Transcript WER | Output WER | SECS (original recording) | SECS (output) | Latency (p50) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| Known speakers, new sentences | untrained | `46.1%` | `49.4%` | `0.673` | `0.347` | `0.69 s` |
+| Known speakers, new sentences | encoder-trained | `37.3%` | `40.0%` | `0.673` | `0.344` | `0.68 s` |
+| `F03`, new sentences | untrained | `19.4%` | `22.5%` | `0.512` | `0.386` | `≈0.7 s`* |
+| `F03`, new sentences | encoder-trained | `26.5%` | `32.1%` | `0.512` | `0.393` | `0.73 s` |
+| `F03`, sentences used in training | untrained | `18.9%` | `23.1%` | `0.504` | `0.414` | `0.76 s` |
+| `F03`, sentences used in training | encoder-trained | `15.6%` | `22.2%` | `0.504` | `0.405` | `0.69 s` |
+
+\* The first run's `F03`, new sentences group reported 2.98 s because it was the first group evaluated and the GPU was still warming up; the other groups of that run (0.69 s and 0.76 s) are used here.
+
+Reading the table:
+- **Training helped the speakers it trained on** (known speakers, `46.1% → 37.3%` transcript WER) and slightly on `F03`'s old sentences.
+- **It hurt the unseen speaker on new sentences** (`19.4% → 26.5%`), which is the realistic case for a new user. By the rule set for this comparison (use the trained model only if it lowers the known-speaker WER *without clearly raising* `F03`'s), the trained model is **not** adopted.
+- **Voice similarity is unchanged** by Whisper training (SECS differences are at most `0.01`), as expected: the voice comes from YourTTS and the voice sample.
+- **The output keeps part of the voice**: `75%` of the original recording's SECS for `F03` (`0.386 / 0.512`) and `52%` for the known speakers (`0.347 / 0.673`).
 
 ---
 
 ## 3. Why the Mel-to-Mel Conformers Failed
 
 1. **Preprocessing damage (fixed on `step6-restoration`)**: On 160 TORGO dysarthric sentences (`whisper-small.en`), the old preprocessing chain raised WER from `43.6%` (raw) to `52.7%` (`+9.1` points). Disabling **RNNoise** (`+6.3` pts), **pre-emphasis**, and **Wiener** (`+3.3` pts combined) restores WER to **`43.6%` (`0.0` change vs. raw, `SECS = 0.62`)**.
-2. **Insufficient sentence diversity**: TORGO's 806 training sentences cover only ~100 unique prompts, causing Mel-to-Mel models to memorize tVraining sentences and fail on unseen text.
+2. **Insufficient sentence diversity**: TORGO's 806 training sentences cover only ~100 unique prompts, causing Mel-to-Mel models to memorize training sentences and fail on unseen text.
 3. **Alignment bottleneck**: Design 1's straight-line length alignment collapsed into buzz; Design 2's HuBERT-aligned frame prediction produced real speech sounds but frequently the wrong words.
 4. **Weak single-clip targets**: Early FreeVC targets using a single ~4.5 s reference averaged `SECS = 0.12` (raised to `0.20` using 30 s joined reference clips, still well below the `0.55` real-recording ceiling).
 
@@ -51,6 +73,21 @@ From the Dec 20–21 diagnosis (`whisper-base.en`, `n=45` clips per group):
 - Freezing the decoder prevents memorizing TORGO's ~100 sentences while still adapting the acoustic encoder to dysarthric speech.
 - `src/asr_resynthesis/whisper_train.py` applies this exact encoder-only `fp32` strategy to the stronger **`openai/whisper-small.en`** backbone.
 
+### 4.1 `whisper-small.en` encoder-only training (this branch)
+
+`python -m asr_resynthesis.whisper_train --epochs 5 --batch-size 4` on 3,397 training clips, 70 validation clips (10 unseen sentences, 7 speakers), RTX 3050 Ti, about 33 min per epoch.
+
+| Epoch | Training loss | Validation WER |
+| :--- | :---: | :---: |
+| Before training | — | `39.8%` |
+| 1 | `0.756` | `24.4%` |
+| 2 | `0.143` | `24.9%` |
+| **3 (saved as best)** | `0.056` | **`23.9%`** |
+| 4 | `0.031` | `25.1%` |
+| 5 | `0.017` | `24.4%` |
+
+Training loss kept falling while validation WER stopped improving after epoch 1, i.e. the encoder started to memorise the training sentences. Speaker `M04` (the most severe case) did not improve on the validation set (`0.75 → 0.83`), and the held-out evaluation in section 2.1 shows the gain does not carry over to the unseen speaker `F03`.
+
 ---
 
 ## 5. Short-Word Diagnostic & Caveats
@@ -67,18 +104,19 @@ Evaluating `RecognizeAndResynthesize` on **unfiltered random clips** (`n=30`, do
 
 | Dimension | Mel-to-Mel Conformer | Recognise → Resynthesize |
 | :--- | :--- | :--- |
-| **Intelligibility (unseen speaker)** | `50–100%` WER (worse than raw) | **`23.5%` WER** (zero-shot) |
-| **Speaker similarity (SECS)** | `0.10–0.32` | **`0.3389`** (4 s ref; expected higher with 30 s ref) |
+| **Intelligibility (unseen speaker `F03`, new sentences)** | `50–100%` WER (worse than raw) | **`22.5%`** output WER with untrained Whisper (`32.1%` after encoder training) |
+| **Speaker similarity (SECS)** | `0.10–0.32` | **`0.386`** (30 s joined voice sample; real recordings `0.51`) |
 | **Prosody & emotion** | Preserved in principle | Lost (only words + voice timbre transfer) |
 | **Typical failure mode** | Mumbled/unintelligible audio | Clear audio with occasional wrong word |
-| **Latency (p50)** | Fast (single forward pass) | **`764.7 ms`** (exceeds `300 ms` proposal target; can optimize) |
+| **Latency (p50)** | Fast (single forward pass) | **`≈0.7 s`** (exceeds `300 ms` proposal target; can optimize) |
 | **Single-word utterances** | Unusable | Needs padding/alternative TTS or short-phrase handling |
 
 ---
 
 ## 7. Next Steps
 
-1. **Fine-tune `whisper-small.en` encoder only** (`python -m asr_resynthesis.whisper_train --epochs 5 --batch-size 4`) to reduce WER further on severe known speakers (`F01`, `M01`, `M04`).
-2. **Switch evaluation & enrollment to ~30 s joined reference audio** (reusing `build_speaker_references` from `src/vits_digital_twin/vc_targets.py`) to improve `YourTTS` SECS.
-3. **Run the same comparison with `n=45` per group** (both `F03` and known speakers on new sentences) once the encoder-only checkpoint finishes training.
-4. **Update the proposal/report methodology section** to justify the preprocessing simplification (removing RNNoise, pre-emphasis, Wiener by default) and the pivot from Mel-to-Mel Conformer to Recognise → Resynthesize using the tables above.
+1. **Keep the untrained `whisper-small.en` as the default recogniser** for unseen speakers. Use the encoder-trained checkpoint only for the seven speakers it was trained on, or retrain it with fewer epochs (validation was best at epoch 3) and a lower learning rate, then re-test on `F03`.
+2. **Test on more unseen speakers.** `F03` is the only held-out speaker and is a mild case (`≈19–21%` WER on raw audio), so these results say little about severe unseen speakers.
+3. **Improve voice similarity** (SECS `0.39` against `0.51` for real recordings of `F03`): longer or cleaner voice samples, or a better voice-cloning model.
+4. **Reduce latency** (`≈0.7 s` against the `300 ms` target) and handle single-word utterances, which YourTTS renders poorly.
+5. **Update the proposal/report methodology section** to justify the preprocessing simplification (removing RNNoise, pre-emphasis, Wiener by default) and the pivot from Mel-to-Mel Conformer to Recognise → Resynthesize using the tables above.
