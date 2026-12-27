@@ -1,0 +1,4 @@
+group,n,transcript_WER,output_WER,SECS_original,SECS_output,latency_p50_ms
+F03_new_prompt,45,0.173,0.216,0.512,0.388,6614.6
+F03_seen_prompt,45,0.147,0.213,0.504,0.401,7201.563
+seen_spk_new_prompt,45,0.376,0.391,0.673,0.339,1071.381
