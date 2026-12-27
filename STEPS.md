@@ -16,7 +16,7 @@ Status key: **DONE** / **PARTIAL** / **NOT STARTED**.
 | 3 | Evaluation harness and baselines | PARTIAL (MCD fixed, SECS ceiling and raw WER baseline measured) |
 | 4 | Better training targets | DONE (4,418 FreeVC pairs, redone with 30 s reference; identity still weak) |
 | 5 | Vocoder | PARTIAL (Tiya, on `feat/hifigan-vocoder`) |
-| 6 | Speech restoration model | PARTIAL (two designs trained, neither beats raw audio) |
+| 6 | Speech restoration model | PARTIAL (Whisper + YourTTS works from the command line; not yet in the backend) |
 | 7 | Emergency phrase dataset | DONE (synthetic voices only) |
 | 8 | Intent classifier | DONE (recall below target) |
 | 9 | Backend: server, storage, alerts | DONE (SQLite, not PostgreSQL) |
@@ -29,7 +29,7 @@ Branch `step6-restoration` (local, uncommitted). Adds
 `httpx2` and `pyworld` to `requirements.txt`.
 
 Who is on what: Tiya - Step 5 vocoder branch.
-Rohit (with Claude) - Steps 3, 6 and the rest.
+Rohit - Steps 3, 6 and the rest.
 
 ---
 
@@ -251,6 +251,17 @@ Left:
    after recognition is not tested.
 2. If Mel-to-Mel is kept: far more varied sentences, rebuilt caches, judged by WER.
 3. Not run: `--no-film`, `--no-hubert` ablations.
+
+**Recognise -> Resynthesize (27 Dec), the approach now used:** Whisper (TORGO +
+UA-Speech blend) writes the words and YourTTS speaks them in the user's voice. No
+separate vocoder is needed. Results: `docs/RESTORATION_COMPARISON.md`, section 2.4.
+
+    python -m asr_resynthesis.restore clip.wav --speaker F03
+    python -m asr_resynthesis.restore clip.wav --voice my_voice_1.wav my_voice_2.wav
+
+It beats the raw-audio WER for known speakers (46.1% -> 39.1%) but not for the unseen
+speaker F03 (19.4% -> 21.6%). Left: use it in `backend/app.py`, which still builds the
+Mel restorer + HiFi-GAN and stores only embeddings, while YourTTS needs a voice recording.
 
 Done when: `restore()` uses a trained checkpoint and beats the raw-audio WER baseline.
 

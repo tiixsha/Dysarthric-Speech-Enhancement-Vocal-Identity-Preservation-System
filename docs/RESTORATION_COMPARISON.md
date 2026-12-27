@@ -2,7 +2,7 @@
 
 **Project:** Dysarthric Speech Enhancement and Vocal Identity Preservation System  
 **Branch:** `feat/asr-resynthesis` (first written on `step6-restoration`)  
-**Updated:** 2026-12-26
+**Updated:** 2026-12-27
 
 ---
 
@@ -80,7 +80,24 @@ Two encoders were trained for one epoch: on TORGO only (3,397 clips, 7 speakers)
 - **Adding UA-Speech gave no clear gain.** The test differences between the two blends are within chance, and validation was about 4 points worse (95% range 0.2 to 8.2).
 - **The TORGO + UA-Speech blend is the recogniser the system uses**, because it covers more dysarthric speakers and performs about the same on the test clips.
 - **Confidence cutoff `-0.35`**, chosen on the 70 validation clips. On the 135 test clips of section 2.1 it speaks 92, lets 5 of 32 wrong transcripts through and blocks 16 of 103 usable ones; WER of what is spoken is `8.4%`. For the TORGO-only blend (cutoff `-0.30`): 87 spoken, 2 of 32, 18 of 103, `6.9%`.
-- **Not yet measured:** the final YourTTS audio with this recogniser, and severe speakers it was not trained on.
+- **Not yet measured:** severe speakers it was not trained on.
+
+### 2.4 Final audio with the blended recogniser
+
+`python -m asr_resynthesis.evaluate --model data/asr_resynthesis/checkpoints/whisper_torgo_ua_blend`. The same judge (untrained `whisper-small.en`) transcribes the original recording and the final YourTTS audio. *Spoken* clips are those that pass the `-0.35` confidence cutoff; for the rest the system asks the user to repeat.
+
+| Test clips | n | Original WER | Output WER | Difference (95% range, points) | SECS original / output |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Known speakers, new sentences | 45 | `46.1%` | `39.1%` | `-13.6` to `-0.3` | `0.673` / `0.339` |
+| of these, harder speakers (`F01`, `M01`, `M02`, `M04`, `M05`) | 31 | `64.4%` | `52.8%` | `-20.6` to `-2.8` | - |
+| `F03`, new sentences | 45 | `19.4%` | `21.6%` | `-1.8` to `+5.9` | `0.512` / `0.388` |
+| `F03`, sentences used in training | 45 | `18.9%` | `21.3%` | `-1.1` to `+6.5` | `0.504` / `0.401` |
+| All clips | 135 | `28.2%` | `27.4%` | `-4.1` to `+2.1` | - |
+| Spoken clips only | 92 | `11.0%` | `13.1%` | `-0.1` to `+4.4` | - |
+
+- **The gain is for harder speech from speakers it was trained on.** `F03` is already fairly clear to Whisper, and there the output is no better than the original.
+- **The cutoff makes the output reliable, by speaking less.** 92 of 135 clips are spoken; for the harder speakers only 7 of 31.
+- WER here is measured by Whisper, not by people. Whether listeners find the output clearer needs a listening test (MOS).
 
 ---
 
@@ -148,7 +165,7 @@ Evaluating `RecognizeAndResynthesize` on **unfiltered random clips** (`n=30`, do
 
 ## 7. Next Steps
 
-1. **Measure the final audio with the TORGO + UA-Speech blend** (section 2.3), the default recogniser.
+1. **Run a listening test (MOS)**, since every WER here is measured by Whisper.
 2. **Test on severe unseen speakers.** The unseen speakers so far (`F03`, UA-Speech `M09` and `M11`) are not among the most severe.
 3. **Improve voice similarity** (SECS `0.39` against `0.51` for real recordings of `F03`): longer or cleaner voice samples, or a better voice-cloning model.
 4. **Reduce latency** (`≈0.7 s` against the `300 ms` target) and handle single-word utterances, which YourTTS renders poorly.
