@@ -119,5 +119,10 @@ class ProjectPaths:
     def whisper_encoder_checkpoint_dir(self) -> Path:
         return self.asr_resynthesis_dir / "checkpoints" / "whisper_small_encoder_best"
 
+    @property
+    def whisper_blend_dir(self) -> Path:
+        """The recogniser the system uses; made by `asr_resynthesis.blend --save`."""
+        return self.asr_resynthesis_dir / "checkpoints" / "whisper_torgo_ua_blend"
+
 
 PATHS = ProjectPaths.from_env()

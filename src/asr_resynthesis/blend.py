@@ -16,11 +16,17 @@ the script warns if they do not match (only share 0 is checked for another check
 
     python -m asr_resynthesis.blend
     python -m asr_resynthesis.blend --trained <other checkpoint> --out-dir <new folder>
+
+`--save` writes the 50/50 mix as a normal Whisper folder instead of testing. The cutoff
+must have been calibrated for that same mix, because it is stored with the model:
+
+    python -m asr_resynthesis.blend --trained <checkpoint> --save --min-confidence -0.35
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -66,6 +72,25 @@ def set_blend(
 
 def cpu_weights(model: torch.nn.Module) -> dict[str, torch.Tensor]:
     return {n: p.detach().cpu().clone() for n, p in model.named_parameters()}
+
+
+def save_blend(
+    model,
+    processor,
+    trained: dict[str, torch.Tensor],
+    out_dir: Path,
+    min_confidence: float,
+    share: float = 0.5,
+) -> None:
+    """Mix `trained` into the untrained `model` and save it with its cutoff."""
+    from asr_resynthesis.pipeline import CUTOFF_FILE
+
+    set_blend(model, cpu_weights(model), trained, share)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    model.save_pretrained(out_dir)
+    processor.save_pretrained(out_dir)
+    note = {"min_confidence": min_confidence, "trained_share": share}
+    (out_dir / CUTOFF_FILE).write_text(json.dumps(note), encoding="utf-8")
 
 
 def load_clips() -> pd.DataFrame:
@@ -163,17 +188,35 @@ def main() -> None:
     p.add_argument(
         "--limit", type=int, help="only this many random clips, for a quick check"
     )
+    p.add_argument(
+        "--save",
+        nargs="?",
+        type=Path,
+        const=PATHS.whisper_blend_dir,
+        help="save the 50/50 mix to this folder and stop, without testing",
+    )
+    p.add_argument("--min-confidence", type=float, help="cutoff to store with --save")
     a = p.parse_args()
+    if a.save and a.min_confidence is None:
+        p.error("--save needs --min-confidence, calibrated for this mix")
     check_model(str(a.trained))
 
     from transformers import WhisperForConditionalGeneration
 
     from asr_resynthesis.pipeline import WhisperRecognizer
 
+    trained = cpu_weights(WhisperForConditionalGeneration.from_pretrained(a.trained))
+    if a.save:
+        untrained = WhisperRecognizer(UNTRAINED_MODEL, device="cpu")
+        save_blend(
+            untrained.model, untrained.processor, trained, a.save, a.min_confidence
+        )
+        print(f"Saved the 50/50 mix of '{a.trained}' to {a.save}")
+        return
+
     clips = load_clips()
     if a.limit:
         clips = clips.sample(min(a.limit, len(clips)), random_state=0)
-    trained = cpu_weights(WhisperForConditionalGeneration.from_pretrained(a.trained))
     rows = run_blends(clips, WhisperRecognizer(UNTRAINED_MODEL), trained)
     summary = summarise(rows)
 

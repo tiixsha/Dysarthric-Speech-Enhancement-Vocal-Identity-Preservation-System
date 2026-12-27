@@ -28,8 +28,9 @@ def test_run_pipeline_clean_defaults():
 
 
 class _FakeASR:
-    def __init__(self, text="help me please", confidence=-0.05):
+    def __init__(self, text="help me please", confidence=-0.05, min_confidence=-0.4):
         self.result = (text, confidence)
+        self.min_confidence = min_confidence
 
     def transcribe_scored(self, audio, sr=16000):
         return self.result
@@ -72,10 +73,29 @@ def test_untrusted_transcript_returns_the_original(tmp_path, text, confidence):
 def test_confidence_check_can_be_turned_off(tmp_path):
     tts = _FakeTTS()
     pipe = RecognizeAndResynthesize(
-        recognizer=_FakeASR(confidence=-5.0), resynthesizer=tts, min_confidence=None
+        recognizer=_FakeASR(confidence=-5.0, min_confidence=None),
+        resynthesizer=tts,
+        confidence_check=False,
     )
     assert pipe.run(np.zeros(800, dtype=np.float32), tmp_path / "ref.wav").accepted
     assert tts.spoken == ["help me please"]
+
+
+@pytest.mark.parametrize("cutoff, accepted", [(-0.35, False), (-0.5, True)])
+def test_cutoff_comes_from_the_recognizer(tmp_path, cutoff, accepted):
+    pipe = RecognizeAndResynthesize(
+        recognizer=_FakeASR(confidence=-0.4, min_confidence=cutoff),
+        resynthesizer=_FakeTTS(),
+    )
+    res = pipe.run(np.zeros(800, dtype=np.float32), tmp_path / "ref.wav")
+    assert res.accepted is accepted
+
+
+def test_uncalibrated_model_is_an_error():
+    with pytest.raises(ValueError, match="cutoff"):
+        RecognizeAndResynthesize(
+            recognizer=_FakeASR(min_confidence=None), resynthesizer=_FakeTTS()
+        )
 
 
 def test_transcribe_scored_ignores_prompt_tokens():

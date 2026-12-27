@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from asr_resynthesis import blend
+from asr_resynthesis.pipeline import UNTRAINED_WHISPER, read_cutoff
 
 
 def _model(value: float) -> torch.nn.Module:
@@ -29,6 +30,44 @@ def test_set_blend_rejects_a_different_model():
     weights = blend.cpu_weights(_model(1.0))
     with pytest.raises(ValueError):
         blend.set_blend(_model(1.0), weights, {"weight": weights["weight"]}, 0.5)
+
+
+def test_saved_blend_holds_the_mix_and_its_cutoff(tmp_path):
+    from transformers import WhisperConfig, WhisperForConditionalGeneration
+
+    config = WhisperConfig(
+        vocab_size=20,
+        d_model=8,
+        encoder_layers=1,
+        decoder_layers=1,
+        encoder_attention_heads=2,
+        decoder_attention_heads=2,
+        encoder_ffn_dim=8,
+        decoder_ffn_dim=8,
+        pad_token_id=0,
+        bos_token_id=1,
+        eos_token_id=2,
+        decoder_start_token_id=3,
+        suppress_tokens=[],
+        begin_suppress_tokens=[],
+    )
+    untrained = WhisperForConditionalGeneration(config)
+    trained = blend.cpu_weights(WhisperForConditionalGeneration(config))
+    before = blend.cpu_weights(untrained)
+
+    class _Processor:
+        def save_pretrained(self, folder):
+            (folder / "preprocessor_config.json").write_text("{}")
+
+    out = tmp_path / "blend"
+    blend.save_blend(untrained, _Processor(), trained, out, min_confidence=-0.35)
+    loaded = blend.cpu_weights(WhisperForConditionalGeneration.from_pretrained(out))
+    assert loaded.keys() == before.keys()
+    for name, value in loaded.items():
+        torch.testing.assert_close(value, (before[name] + trained[name]) / 2)
+    assert read_cutoff(str(out)) == -0.35
+    assert read_cutoff(str(tmp_path)) is None
+    assert read_cutoff(UNTRAINED_WHISPER) == -0.40
 
 
 def test_run_blends_always_mixes_from_the_untrained_weights(monkeypatch):

@@ -8,6 +8,7 @@ can play it or ask the user to repeat.
 
 from __future__ import annotations
 
+import json
 import tempfile
 import time
 from dataclasses import dataclass
@@ -17,13 +18,16 @@ import numpy as np
 import torch
 
 from common.audio import TARGET_SAMPLE_RATE, ensure_float32_audio, load_audio_16k
+from common.config import PATHS
 from vits_digital_twin.generate_targets import DEFAULT_MODEL as YOURTTS_MODEL
 from vits_digital_twin.generate_targets import resample_to_16k
 
 UNTRAINED_WHISPER = "openai/whisper-small.en"
 # Chosen on 272 TORGO sentences outside the test set, for the untrained model only
-# (docs/RESTORATION_COMPARISON.md, section 2.2). Recalibrate for any other checkpoint.
-MIN_CONFIDENCE = -0.40
+# (docs/RESTORATION_COMPARISON.md, section 2.2). Any other model needs its own cutoff,
+# kept in its folder in `CUTOFF_FILE`.
+UNTRAINED_MIN_CONFIDENCE = -0.40
+CUTOFF_FILE = "confidence_cutoff.json"
 
 
 @dataclass
@@ -42,16 +46,28 @@ class ResynthesisResult:
     accepted: bool = True
 
 
-class WhisperRecognizer:
-    """Whisper ASR wrapper supporting fine-tuned local encoder checkpoints.
+def read_cutoff(source: str) -> float | None:
+    """The confidence cutoff calibrated for this model, or None if there is none."""
+    if source == UNTRAINED_WHISPER:
+        return UNTRAINED_MIN_CONFIDENCE
+    path = Path(source) / CUTOFF_FILE
+    if not path.is_file():
+        return None
+    return float(json.loads(path.read_text(encoding="utf-8"))["min_confidence"])
 
-    The untrained model is the default: encoder training helped the speakers it was
-    trained on but raised the WER of the unseen speaker (docs/RESTORATION_COMPARISON.md).
+
+class WhisperRecognizer:
+    """Whisper ASR wrapper supporting fine-tuned local checkpoints.
+
+    The default is the TORGO + UA-Speech blend (docs/RESTORATION_COMPARISON.md, section
+    2.3), or the untrained model if the blend's folder is not on this PC.
+    `min_confidence` is the cutoff that belongs to the loaded model, or None if it has
+    not been calibrated.
     """
 
     def __init__(
         self,
-        model_path: str | Path = UNTRAINED_WHISPER,
+        model_path: str | Path = PATHS.whisper_blend_dir,
         fallback_model_id: str = UNTRAINED_WHISPER,
         device: str | None = None,
     ) -> None:
@@ -65,11 +81,12 @@ class WhisperRecognizer:
             and (ckpt / "preprocessor_config.json").is_file()
         )
         source = str(ckpt) if has_valid_ckpt else fallback_model_id
-        if not has_valid_ckpt and ckpt.exists():
+        if not has_valid_ckpt and str(model_path) != fallback_model_id:
             print(
                 f"Warning: '{ckpt}' has no complete Whisper checkpoint; "
                 f"falling back to '{fallback_model_id}'."
             )
+        self.min_confidence = read_cutoff(source)
         self.processor = WhisperProcessor.from_pretrained(source)
         self.model = WhisperForConditionalGeneration.from_pretrained(source).to(
             self.device
@@ -142,17 +159,29 @@ class YourTTSResynthesizer:
 class RecognizeAndResynthesize:
     """End-to-end Recognise -> Resynthesize speech enhancement.
 
-    `min_confidence=None` turns the check off and always speaks the transcript.
+    The confidence cutoff is the recogniser's own unless `min_confidence` is given.
+    `confidence_check=False` turns the check off and always speaks the transcript.
     """
 
     def __init__(
         self,
         recognizer=None,
         resynthesizer=None,
-        min_confidence: float | None = MIN_CONFIDENCE,
+        min_confidence: float | None = None,
+        confidence_check: bool = True,
     ) -> None:
-        self.min_confidence = min_confidence
         self.recognizer = recognizer or WhisperRecognizer()
+        if not confidence_check:
+            self.min_confidence = None
+        elif min_confidence is not None:
+            self.min_confidence = min_confidence
+        else:
+            self.min_confidence = self.recognizer.min_confidence
+            if self.min_confidence is None:
+                raise ValueError(
+                    "This Whisper model has no confidence cutoff. Give min_confidence, "
+                    "or confidence_check=False to speak every transcript."
+                )
         self.resynthesizer = resynthesizer or YourTTSResynthesizer()
 
     def run(

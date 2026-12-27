@@ -17,7 +17,7 @@ For every clip:
 WER is capped at 100% per clip (`capped_wer`). Results go to one CSV per model.
 
     python -m asr_resynthesis.evaluate --model openai/whisper-small.en
-    python -m asr_resynthesis.evaluate --model data\\asr_resynthesis\\checkpoints\\whisper_small_encoder_best
+    python -m asr_resynthesis.evaluate --model data\\asr_resynthesis\\checkpoints\\whisper_torgo_ua_blend
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def evaluate_resynthesis(
 
         pipe = RecognizeAndResynthesize(
             recognizer=WhisperRecognizer(model, fallback_model_id=UNTRAINED_MODEL),
-            min_confidence=None,  # score every clip; the CSV keeps the confidence
+            confidence_check=False,  # score every clip; the CSV keeps the confidence
         )
     if judge is None:
         from evaluation.metrics import WhisperASR

@@ -10,7 +10,7 @@
 
 Two **Mel-to-Mel Conformer** restoration designs were trained and evaluated on TORGO/UA-Speech, and both **degraded intelligibility relative to the raw recordings** (`50–100%` WER vs. `21%` raw on unseen speaker `F03`). A preprocessing diagnosis also revealed that **RNNoise**, **pre-emphasis**, and **Wiener filtering** added `+9.1` WER points on clean TORGO speech before restoration even ran.
 
-Switching to the planned **Recognise → Resynthesize** fallback (`whisper-small.en` ASR → `YourTTS` speaker-conditioned resynthesis; the raw recording is sent to Whisper with no preprocessing) was evaluated on 135 held-out clips (45 per group, sentences of at least 4 words, a 30 s joined voice sample per speaker). With the **untrained** Whisper, the final-audio WER is `22.5%` on the unseen speaker `F03` (new sentences) and `49.4%` on the seven known speakers (new sentences). Encoder-only fine-tuning of Whisper (best epoch 3 of 5) lowered the known-speaker WER to `40.0%` but **raised** `F03`'s to `32.1%`, so the untrained recogniser is the safer default for unseen speakers. Voice similarity is unchanged by the fine-tuning (SECS `0.34–0.41`).
+Switching to the planned **Recognise → Resynthesize** fallback (`whisper-small.en` ASR → `YourTTS` speaker-conditioned resynthesis; the raw recording is sent to Whisper with no preprocessing) was evaluated on 135 held-out clips (45 per group, sentences of at least 4 words, a 30 s joined voice sample per speaker). With the **untrained** Whisper, the final-audio WER is `22.5%` on the unseen speaker `F03` (new sentences) and `49.4%` on the seven known speakers (new sentences). Encoder-only fine-tuning of Whisper (best epoch 3 of 5) lowered the known-speaker WER to `40.0%` but **raised** `F03`'s to `32.1%`, so that model was not adopted. Averaging a trained encoder 50/50 with the untrained weights removes the harm to `F03` and keeps most of the gain; the blend trained on TORGO and UA-Speech is now the default recogniser (section 2.3). Voice similarity is unchanged by the fine-tuning (SECS `0.34–0.41`).
 
 ---
 
@@ -63,6 +63,24 @@ A misheard recording would be spoken by YourTTS as a clear but wrong sentence. T
 | **All** | **135** | **91** | **31 of 35 (89%)** | **13 of 100 (13%)** |
 
 Transcript WER is `28.2%` over all clips and `10.2%` over the clips that are spoken. For the harder speakers almost everything is held back (4 of 31 spoken), so the check makes the system safer but does not make it useful for them. The cutoff applies only to the untrained model and to sentences of at least 4 words.
+
+---
+
+### 2.3 Blended recogniser, with and without UA-Speech
+
+Two encoders were trained for one epoch: on TORGO only (3,397 clips, 7 speakers), and on TORGO plus 150 single-word clips from each of 13 UA-Speech speakers (5,347 clips, 20 speakers). Each was averaged 50/50 with the untrained weights; the share was fixed before the results were seen. WER is of the transcript, before YourTTS.
+
+| Test clips | Untrained | TORGO only, 50/50 | TORGO + UA-Speech, 50/50 |
+| :--- | :---: | :---: | :---: |
+| UA-Speech `M09`, `M11` (unseen, 100 single words) | `60.6%` | `46.2%` | `48.1%` |
+| `F03`, new sentences (unseen, n=45) | `19.4%` | `19.1%` | `17.3%` |
+| Known speakers, new sentences (n=45) | `46.1%` | `38.2%` | `37.6%` |
+| Validation sentences (n=70) | `39.8%` | `23.3%` | `27.2%` |
+
+- **Adding UA-Speech gave no clear gain.** The test differences between the two blends are within chance, and validation was about 4 points worse (95% range 0.2 to 8.2).
+- **The TORGO + UA-Speech blend is the recogniser the system uses**, because it covers more dysarthric speakers and performs about the same on the test clips.
+- **Confidence cutoff `-0.35`**, chosen on the 70 validation clips. On the 135 test clips of section 2.1 it speaks 92, lets 5 of 32 wrong transcripts through and blocks 16 of 103 usable ones; WER of what is spoken is `8.4%`. For the TORGO-only blend (cutoff `-0.30`): 87 spoken, 2 of 32, 18 of 103, `6.9%`.
+- **Not yet measured:** the final YourTTS audio with this recogniser, and severe speakers it was not trained on.
 
 ---
 
@@ -130,8 +148,8 @@ Evaluating `RecognizeAndResynthesize` on **unfiltered random clips** (`n=30`, do
 
 ## 7. Next Steps
 
-1. **Keep the untrained `whisper-small.en` as the default recogniser** for unseen speakers. Use the encoder-trained checkpoint only for the seven speakers it was trained on, or retrain it with fewer epochs (validation was best at epoch 3) and a lower learning rate, then re-test on `F03`.
-2. **Test on more unseen speakers.** `F03` is the only held-out speaker and is a mild case (`≈19–21%` WER on raw audio), so these results say little about severe unseen speakers.
+1. **Measure the final audio with the TORGO + UA-Speech blend** (section 2.3), the default recogniser.
+2. **Test on severe unseen speakers.** The unseen speakers so far (`F03`, UA-Speech `M09` and `M11`) are not among the most severe.
 3. **Improve voice similarity** (SECS `0.39` against `0.51` for real recordings of `F03`): longer or cleaner voice samples, or a better voice-cloning model.
 4. **Reduce latency** (`≈0.7 s` against the `300 ms` target) and handle single-word utterances, which YourTTS renders poorly.
 5. **Update the proposal/report methodology section** to justify the preprocessing simplification (removing RNNoise, pre-emphasis, Wiener by default) and the pivot from Mel-to-Mel Conformer to Recognise → Resynthesize using the tables above.
