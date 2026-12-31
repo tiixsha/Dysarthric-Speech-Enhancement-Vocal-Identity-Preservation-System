@@ -15,7 +15,14 @@ from pydantic import BaseModel, Field
 
 from backend.alerts import AlertDispatcher
 from backend.storage import BackendStore, EmbeddingCache
-from common.audio import TARGET_SAMPLE_RATE, float32_to_int16, resample_16k, to_mono
+from common.audio import (
+    MIN_VOICE_SECONDS,
+    TARGET_SAMPLE_RATE,
+    float32_to_int16,
+    join_speech,
+    resample_16k,
+    to_mono,
+)
 from common.config import PATHS
 from pipeline.orchestrator import SpeechEnhancementPipeline
 
@@ -129,12 +136,23 @@ def create_app(
 
     @app.post("/enroll")
     def enroll_speaker(req: EnrollRequest) -> dict[str, object]:
+        try:
+            clips = [_decode_wav_b64(b64)[0] for b64 in req.audio_b64_list]
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid audio: {exc}"
+            ) from exc
+        clips = [clip for clip in clips if np.any(clip)]
+        if not clips:
+            raise HTTPException(
+                status_code=400, detail="The recordings are empty or silent."
+            )
+
         if req.name:
             store.upsert_user(req.user_id, req.name)
-        embeddings = []
-        for b64_audio in req.audio_b64_list:
-            wav, sr = _decode_wav_b64(b64_audio)
-            embeddings.append(pipe.speaker_encoder.encode(wav, sr))
+        embeddings = [
+            pipe.speaker_encoder.encode(clip, TARGET_SAMPLE_RATE) for clip in clips
+        ]
 
         mean_emb = np.mean(np.stack(embeddings, axis=0), axis=0).astype(np.float32)
         norm = float(np.linalg.norm(mean_emb))
@@ -143,10 +161,17 @@ def create_app(
 
         store.save_embedding(req.user_id, mean_emb)
         cache.set(req.user_id, mean_emb)
+
+        voice = join_speech(clips)
+        store.save_voice_sample(req.user_id, voice)
+        voice_seconds = len(voice) / TARGET_SAMPLE_RATE
         return {
             "user_id": req.user_id,
             "num_utterances": len(embeddings),
             "embedding_dim": int(mean_emb.shape[0]),
+            "voice_seconds": round(voice_seconds, 1),
+            # False: too little speech to copy the voice, so ask for more recordings.
+            "voice_ready": voice_seconds >= MIN_VOICE_SECONDS,
         }
 
     def _get_cached_embedding(user_id: str) -> np.ndarray | None:

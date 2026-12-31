@@ -6,10 +6,13 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from backend.storage import BackendStore
+from common.audio import load_audio_16k
 from common.interfaces import EMERGENCY_CLASSES, IntentResult
 from pipeline.orchestrator import SpeechEnhancementPipeline
 
@@ -88,6 +91,58 @@ def test_backend_enroll_enhance_history_and_alerts(tmp_path: Path):
     r_test = client.post("/alerts/test", json={"user_id": "u1"})
     assert r_test.status_code == 200
     assert len(r_test.json()["alerts"]) == 2
+
+
+def _enroll(client: TestClient, clips: list[str], user_id: str = "u1"):
+    return client.post("/enroll", json={"user_id": user_id, "audio_b64_list": clips})
+
+
+def test_enroll_saves_voice_sample(tmp_path: Path):
+    client = TestClient(create_app(db_path=tmp_path / "v.db"))
+    store = BackendStore(tmp_path / "v.db")
+    assert store.get_voice_sample("u1") is None
+
+    # Too short to copy a voice from: kept, but not offered for use.
+    body = _enroll(client, [_make_wav_b64(2.0)]).json()
+    assert body["voice_seconds"] == 2.0
+    assert body["voice_ready"] is False
+    assert store.get_voice_sample("u1") is None
+
+    # Enrolling again replaces it, and clips are joined.
+    body = _enroll(client, [_make_wav_b64(3.0), _make_wav_b64(3.0, sr=44100)]).json()
+    assert body["voice_ready"] is True
+    assert len(load_audio_16k(store.get_voice_sample("u1"))) == 6 * 16000
+    assert store.get_voice_sample("someone_else") is None
+
+    # Only 30 s is kept, and no partial files are left behind.
+    assert _enroll(client, [_make_wav_b64(20.0)] * 2).json()["voice_seconds"] == 30.0
+    assert len(list((tmp_path / "voices").iterdir())) == 1
+
+
+def test_voice_sample_stays_in_its_folder(tmp_path: Path):
+    client = TestClient(create_app(db_path=tmp_path / "db" / "v.db"))
+    assert _enroll(client, [_make_wav_b64(6.0)], "../../evil").status_code == 200
+    files = list(tmp_path.rglob("*.wav"))
+    assert [p.parent for p in files] == [tmp_path / "db" / "voices"]
+
+
+@pytest.mark.parametrize("bad", ["not audio", "silent"])
+def test_unusable_enrolment_changes_nothing(tmp_path: Path, bad: str):
+    client = TestClient(create_app(db_path=tmp_path / "v.db"))
+    store = BackendStore(tmp_path / "v.db")
+    _enroll(client, [_make_wav_b64(6.0)])
+    voice = store.get_voice_sample("u1").read_bytes()
+    embedding = store.get_embedding("u1")
+
+    if bad == "silent":
+        buf = io.BytesIO()
+        sf.write(buf, np.zeros(96000, dtype=np.int16), 16000, format="WAV")
+        clips = [base64.b64encode(buf.getvalue()).decode("ascii")]
+    else:
+        clips = [_make_wav_b64(6.0), base64.b64encode(b"nope").decode("ascii")]
+    assert _enroll(client, clips).status_code == 400
+    assert store.get_voice_sample("u1").read_bytes() == voice
+    np.testing.assert_array_equal(store.get_embedding("u1"), embedding)
 
 
 def test_backend_websocket_stream(tmp_path: Path):

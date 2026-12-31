@@ -26,13 +26,13 @@ import argparse
 import re
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import soundfile as sf
 
 from asr_resynthesis.whisper_train import capped_wer
 from common.audio import (
     TARGET_SAMPLE_RATE,
+    join_speech,
     load_audio_16k,
     save_audio_16k,
     trim_silence,
@@ -70,16 +70,9 @@ def build_voice_samples(
     out_dir.mkdir(parents=True, exist_ok=True)
     refs: dict[str, Path] = {}
     for spk, paths in cond_paths.items():
-        chunks, total = [], 0
-        for p in paths:
-            if total >= seconds * TARGET_SAMPLE_RATE:
-                break
-            audio = trim_silence(load_audio_16k(p))
-            chunks.append(audio)
-            total += len(audio)
-        if not chunks:
+        if not paths:
             continue
-        ref = np.concatenate(chunks)[: int(seconds * TARGET_SAMPLE_RATE)]
+        ref = join_speech((load_audio_16k(p) for p in paths), seconds)
         refs[spk] = out_dir / f"{spk}_ref{int(seconds)}s.wav"
         sf.write(str(refs[spk]), ref, TARGET_SAMPLE_RATE)
     return refs

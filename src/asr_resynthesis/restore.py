@@ -24,12 +24,16 @@ import pandas as pd
 
 from asr_resynthesis.evaluate import build_voice_samples
 from asr_resynthesis.pipeline import RecognizeAndResynthesize
-from common.audio import TARGET_SAMPLE_RATE, load_audio_16k, save_audio_16k
+from common.audio import (
+    MIN_VOICE_SECONDS,
+    TARGET_SAMPLE_RATE,
+    VOICE_SECONDS,
+    load_audio_16k,
+    save_audio_16k,
+)
 from common.config import PATHS
 
 MAX_SECONDS = 30.0  # Whisper only reads the first 30 s
-MIN_VOICE_SECONDS = 5.0
-VOICE_SECONDS = 30.0
 
 
 def saved_voice(speaker: str, folder: Path | None = None) -> Path:

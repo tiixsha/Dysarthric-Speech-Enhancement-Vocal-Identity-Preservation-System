@@ -1,5 +1,6 @@
 """Shared audio I/O, resampling, and PCM conversion utilities."""
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -7,6 +8,10 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 TARGET_SAMPLE_RATE = 16000
+
+# How much of a person's speech YourTTS copies the voice from.
+VOICE_SECONDS = 30.0
+MIN_VOICE_SECONDS = 5.0
 
 
 def ensure_float32_audio(y: np.ndarray) -> np.ndarray:
@@ -104,3 +109,19 @@ def trim_silence(audio: np.ndarray, sr: int = TARGET_SAMPLE_RATE) -> np.ndarray:
     """Cut leading/trailing silence (see `speech_interval`)."""
     a, b = speech_interval(audio, sr)
     return audio[a:b]
+
+
+def join_speech(
+    clips: Iterable[np.ndarray], seconds: float = VOICE_SECONDS
+) -> np.ndarray:
+    """Join 16 kHz clips, silence trimmed, into one voice sample of up to `seconds`."""
+    limit = int(seconds * TARGET_SAMPLE_RATE)
+    chunks, total = [], 0
+    for clip in clips:
+        chunks.append(trim_silence(clip))
+        total += len(chunks[-1])
+        if total >= limit:
+            break
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks)[:limit]

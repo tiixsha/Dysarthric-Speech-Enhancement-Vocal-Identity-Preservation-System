@@ -1,14 +1,20 @@
-"""SQLite persistence and optional Redis embedding cache for backend sessions."""
+"""SQLite persistence, voice sample files and optional Redis embedding cache."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sqlite3
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import soundfile as sf
+
+from common.audio import MIN_VOICE_SECONDS, save_audio_16k
 
 
 def _utc_now() -> str:
@@ -48,11 +54,16 @@ class EmbeddingCache:
 
 
 class BackendStore:
-    """SQLite store for users, caregivers, speaker embeddings, sessions, and alerts."""
+    """SQLite store for users, caregivers, speaker embeddings, sessions, and alerts.
+
+    Voice samples are WAV files in `voices/` beside the database, because YourTTS reads
+    the voice from a file.
+    """
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.voices_dir = self.db_path.parent / "voices"
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -165,6 +176,32 @@ class BackendStore:
             if row is None:
                 return None
             return np.asarray(json.loads(row["embedding_json"]), dtype=np.float32)
+
+    def _voice_path(self, user_id: str) -> Path:
+        # Hashed, so a user_id such as "../x" cannot point outside the folder.
+        name = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
+        return self.voices_dir / f"{name}.wav"
+
+    def save_voice_sample(self, user_id: str, audio: np.ndarray) -> Path:
+        """Save 16 kHz speech as the user's voice sample, replacing any earlier one."""
+        path = self._voice_path(user_id)
+        # Written beside it, then swapped in, so a reader never sees half a file.
+        partial = path.with_name(f"{path.stem}.{uuid.uuid4().hex}.wav")
+        try:
+            save_audio_16k(partial, audio)
+            os.replace(partial, path)
+        finally:
+            partial.unlink(missing_ok=True)
+        return path
+
+    def get_voice_sample(
+        self, user_id: str, min_seconds: float = MIN_VOICE_SECONDS
+    ) -> Path | None:
+        """The user's voice sample, or None if there is none or it is too short."""
+        path = self._voice_path(user_id)
+        if not path.is_file() or sf.info(str(path)).duration < min_seconds:
+            return None
+        return path
 
     def log_session(
         self,
