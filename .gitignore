@@ -79,3 +79,18 @@ desktop.ini
 *.tmp
 *.bak
 *.log
+
+# Personal documents (log sheets, slides)
+docs/personal/
+
+# LaTeX build files (docs/report)
+docs/report/**/*.aux
+docs/report/**/*.bbl
+docs/report/**/*.blg
+docs/report/**/*.fdb_latexmk
+docs/report/**/*.fls
+docs/report/**/*.lof
+docs/report/**/*.lot
+docs/report/**/*.out
+docs/report/**/*.synctex.gz
+docs/report/**/*.toc
