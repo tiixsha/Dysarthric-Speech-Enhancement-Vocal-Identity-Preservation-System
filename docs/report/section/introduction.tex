@@ -1,0 +1,150 @@
+\pagenumbering{arabic}
+\chapter{INTRODUCTION}
+    \section{Background}  
+Dysarthria is a motor speech disorder caused by neurological damage to the muscles
+that control speech. It can result from stroke, cerebral palsy (CP), amyotrophic
+lateral sclerosis (ALS), Parkinson's disease, multiple sclerosis, or traumatic brain
+injury. People with dysarthria experience distorted articulation, irregular prosody,
+reduced intelligibility, and poor voice quality, which makes everyday communication
+difficult \cite{green2004intelligibility}. It is important to note that dysarthria is
+different from disorders like aphasia, which affect language formulation. In
+dysarthria, the person usually knows exactly what they want to say, but the muscles
+involved in producing speech (lips, tongue, jaw, larynx, vocal folds) cannot execute
+the movements precisely enough to produce clear sounds \cite{green2004intelligibility}.
+
+According to the World Health Organization, over 1 billion people worldwide live
+with some form of disability, and neurological conditions make up a large part of
+this number. In the US alone, about 800,000 strokes occur every year \cite{Dallas2023} ,
+and many stroke survivors are left with some degree of dysarthria. Motor speech
+disorders overall are estimated to affect around 5\% of the global adult population.
+The effects go beyond just being hard to understand: people with dysarthria often
+face social isolation, reduced job opportunities, dependence on caregivers even for
+basic communication, and a general decline in quality of life. For progressive
+conditions like ALS, patients often describe the gradual loss of their own voice as
+one of the hardest parts of the disease, since it feels like losing a part of their
+identity, not just a communication tool.
+
+Research efforts to study and address dysarthric speech have produced several
+foundational datasets and resources. The UA-Speech database and the TORGO database provide recordings of dysarthric speakers across multiple severity levels and etiologies (cerebral palsy and ALS), and remain the primary corpora used for training and evaluating dysarthric speech models,including in this project.
+
+Current assistive solutions only partly solve this problem. AAC (Augmentative and Alternative Communication) devices and similar tools let users type or select
+messages, but these are usually converted to speech using generic robotic-sounding voices, so the person's own voice is gone completely. Other solutions need expensive
+specialized hardware that isn't portable or affordable, especially in low-resource settings, and can also be socially awkward to use in public. Meanwhile, regular voice technologies like smartphone assistants and automatic captioning are trained mostly on typical speech and don't work well for dysarthric speakers, basically leaving this group out of tools that everyone else uses daily.
+
+On the technology side, deep learning for speech has improved a lot in recent years.
+Transformer-based models like Conformer can capture both short-term and long-term patterns in audio , GAN-based vocoders like HiFi-GAN can generate near-human quality speech in real time, and VITS-style conditional variational autoencoders can synthesize natural speech end-to-end \cite{kim2021vits}. Speaker embedding models like ECAPA-TDNN can represent a person's
+voice characteristics in a compact form , and transfer
+learning from speaker verification models has been shown to enable multi-speaker text-to-speech synthesis conditioned on a target speaker's identity an approach directly relevant to preserving a dysarthric
+speaker's voice during enhancement. Related work has also explored voice conversion techniques specifically for dysarthric speech reconstruction , and speech-based emergency detection systems for identifying distress phrases in spoken audio .
+
+On top of this, model compression techniques such as pruning, quantization, and
+Huffman coding \cite{han2015deepcompression}, as well as post-training quantization methods for large transformer-based models, now make it possible to run these models on normal smartphones within real-time limits. For
+classifying detected speech into actionable categories such as emergency phrases,intent classification techniques originally developed for general dialogue systems provide a useful foundation, adapted here to a small, safety-critical set of emergency classes. Because of these developments, it is now realistically possible to build a fully software-based system that runs on a phone, makes dysarthric speech clearer, and still keeps the speaker's original voice.
+
+This is the motivation behind the project a real-time mobile application that enhances dysarthric speech while preserving the user's vocal identity, and also
+includes an emergency phrase detection feature that can alert caregivers automatically when needed.
+
+    
+    \section{Problem Definition}
+People with dysarthria need a communication solution that is clear, affordable, and preserves their natural voice, but existing options have limitations. AAC devices use generic robotic voices, communication boards only help create messages, and standard speech recognition systems often fail to understand dysarthric speech. This project overcomes these challenges by using deep learning on a smartphone to transform dysarthric speech into clear, intelligible speech in real time while maintaining the speaker’s unique vocal identity, without requiring special hardware or a constant internet connection.
+
+\begin{itemize}
+\item AAC devices and switch-based communicators turn messages into speech using generic voices, so the user's natural voice is gone, while normal speech recognition and voice assistant systems are trained mostly on typical speech and don't work well for dysarthric speakers.
+
+\item Specialized hardware solutions can work well but are expensive, bulky, and hard to use in everyday life. This project instead uses the phone's built-in microphone and on-device models to enhance speech, keep the speaker's voice identity, and detect emergency phrases (like "help," "pain," "fall," or "danger") so it can alert a caregiver automatically when needed.
+    \end{itemize}
+    
+    \section{Objectives}
+The objective of this project is:
+
+\begin{itemize}
+\item To develop an application that transforms dysarthric speech into clear, intelligible speech while preserving the speaker’s original voice and enabling accessible communication.
+
+        \end{itemize}
+        
+        \section{Features}
+        The main features of the proposed system are:
+ \begin{itemize}
+ \setlength\itemsep{1.5pt}
+\item The system converts dysarthric speech into clear and understandable speech in real time improving communication effectiveness.
+
+\item It preserves the user’s original vocal identity instead of replacing it with a generic robotic voice, making communication feel more natural and personal.
+\setlength\itemsep{1.5pt}
+\item It runs directly on a smartphone without requiring special hardware and can detect emergency phrases to send real-time alerts to caregivers while maintaining communication history.
+
+   \end{itemize}
+
+    
+        \section{Feasibility}
+    
+            \subsection{Technical Feasibility}
+           The project is technically feasible using smartphone hardware and established deep learning methods. It leverages smartphone microphones for input, applies preprocessing and speech enhancement with Python-based models, and uses pre-trained networks to enable real-time, offline inference without specialized hardware.
+
+            
+            \subsection{Operational Feasibility}
+            The application uses a modular architecture with separate modules for audio acquisition, speech enhancement, voice preservation, and emergency alerts. Each module operates independently, ensuring efficient processing, easy maintenance, and scalability. It is designed for smartphone deployment, making it practical, affordable, and convenient for daily communication by dysarthric users.
+
+\subsection{Software Requirements}
+
+The software requirements for our project are as follows:
+
+\begin{enumerate}
+    \item[(a)] Operating System: Windows 11 / Ubuntu 22.04
+    \item[(b)] Programming Languages: Python 3.11+, Dart 3.4
+    \item[(c)] Frameworks: Flutter 3.22, FastAPI
+    \item[(d)] Libraries: PyTorch, TensorFlow Lite, Librosa, NumPy, SciPy, SpeechBrain, Transformers, Coqui TTS, WebRTC VAD
+    \item[(e)] Database \& Cloud: SQLite, Redis, Firebase Cloud Messaging, Twilio
+    \item[(f)] Development Tools: VS Code, Git, Docker
+\end{enumerate}
+
+\subsection{Hardware Requirements (Estimated)}
+
+The hardware requirements for our project are as follows:
+
+\begin{enumerate}
+    \item[(a)] To run the application:
+    \begin{itemize}
+        \item Android smartphone (Android 10+)
+        \item Minimum 6 GB RAM, 128 GB Storage
+    \end{itemize}
+
+    \item[(b)] To develop and test:
+    \begin{itemize}
+        \item Intel Core i7 / Ryzen 7
+        \item 16 GB RAM
+        \item 512 GB SSD
+    \end{itemize}
+
+    \item[(c)] To train the model:
+    \begin{itemize}
+        \item NVIDIA RTX GPU
+        \item 6--14 GB RAM
+        \item 1 TB SSD
+    \end{itemize}
+\end{enumerate}
+                 
+        \subsection{Functional Requirements}
+        \begin{enumerate}[label=(\alph*)]
+                %define spacing
+                  \setlength\itemsep{1.5pt}
+                \item  The system should be able to capture raw audio from the smartphone microphone and convert it into a digital PCM waveform using the device's analog-to-digital converter.
+                \item The system should be able to take a few enrollment utterances from the dysarthric speaker as input and compute a speaker embedding vector that represents their unique vocal identity.
+                \item The system should be able to take the dysarthric speech features and the speaker embedding as input, compare the output against the synthetic digital twin target during training, and evaluate a loss value representing how far the output is from the target.
+                \item The system should be able to apply the speaker's identity to the enhanced phonetic content, producing an enhanced Mel spectrogram that reflects the original speaker's voice characteristics with corrected articulation.
+              \item The system should be able to generate a final, playable speech waveform from the enhanced Mel spectrogram and speaker embedding.
+        \end{enumerate}
+          
+          
+             \subsection{Non-functional Requirements}
+                \begin{enumerate}[label=(\alph*)]
+            %define spacing
+              \setlength\itemsep{1.5pt}
+              \item  Performance: The complete enhancement pipeline, from speech input to audio playback, should run within a 300 millisecond latency budget on standard smartphone hardware.
+              \item  Usability: The mobile application interface should be simple and intuitive, with large touch targets suitable for users with motor impairments.
+             \item Reliability: The system should handle errors gracefully, such as failed model inference or interrupted audio capture, without crashing the application. \linebreak
+           
+            
+             \end{enumerate}
+
+        
+            

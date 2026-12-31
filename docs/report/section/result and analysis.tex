@@ -1,0 +1,341 @@
+% \chapter{EXPECTED OUTPUT}
+
+
+
+
+% The completed DysarthriaClear system is expected to deliver a high-fidelity, real-time speech enhancement solution that significantly improves communication efficacy for individuals with dysarthria. The measurable outcomes and final capabilities of the system are defined as follows:
+
+% \section{Speech Intelligibility and Perceptual Quality}
+
+% The system will produce a significant reduction in linguistic degradation, achieving an end-to-end Word Error Rate (WER) below 20\% across mixed severity levels. Restored speech will exhibit high perceptual naturalness, maintaining a Mean Opinion Score (MOS) exceeding 3.8 and a Perceptual Evaluation of Speech Quality (PESQ) score above 3.5, categorizing the output as Good quality. Spectral reconstruction will be perceptually transparent, targeting a Mel-Cepstral Distortion (MCD) of less than 4.0 dB for mild cases.
+
+% \section{Speaker Identity Preservation}
+
+% A core output of the system is the preservation of the user's unique vocal characteristics. The system will maintain a Speaker Embedding Cosine Similarity (SECS) exceeding 0.85, ensuring that the enhanced output is perceptually identifiable as the original speaker rather than a generic synthesized voice. This identity continuity will remain stable even across utterances with high articulatory variability.
+
+% \section{Real-Time Operational Performance}
+
+% The system will function as a real-time mobile interface with an end-to-end latency of less than 300 milliseconds. Under steady-state conditions on standard consumer-grade hardware, the system will achieve a p50 latency of approximately 278 ms and a p99 latency below 300 ms, ensuring that communication remains instantaneous and does not disrupt the natural flow of conversation.
+
+% \section{Safety-Critical Emergency Detection}
+
+% The system will provide a robust safety layer capable of identifying life-threatening intent signals. It is expected to achieve a macro-averaged emergency intent recall of at least 95\%. This layer will prioritize the detection of high-priority medical urgencies such as Help and Cannot Breathe, triggering redundant alert notifications to designated caregivers via push notifications and SMS within 2 seconds of detection.
+
+
+
+
+\newpage
+\chapter{WORK PROGRESS}
+\section{ Work Breakdown Hierarchy}
+The work breakdown hierarchy presents a structured overview of the progress made in the development of the proposed Dysarthric Speech Enhancement and Vocal Identity Preservation System. For clarity and systematic assessment, the project work has been categorized into three major phases: work accomplished, work currently in progress, and work remaining. This classification helps track the completed development activities, identify the components currently under implementation, and outline the tasks that are yet to be completed. The detailed description of each phase is presented in the following subsections.
+
+\subsection{Work Accomplished}
+At the time of this progress report, the audio acquisition, preprocessing, dataset preparation, feature extraction and speaker identity stages have been completed. Synthetic training targets have been generated, the emergency intent classifier has been trained, and the backend with its database and alert modules has been developed. The major accomplishments are described below:
+
+
+{1. Audio Acquisition and Preprocessing Module}
+
+The audio acquisition and preprocessing module has been successfully developed. The acquisition server receives live audio as a 16 kHz, 16-bit PCM stream, detects speech with WebRTC VAD, and saves each complete utterance. Utterances that are shorter than 400 ms or contain too little voiced speech are rejected. The preprocessing module implements DC offset removal, pre-emphasis, loudness normalization to -23 LUFS, RNNoise noise suppression, and Wiener filtering.
+
+The effect of each preprocessing stage was measured on 160 dysarthric sentences from TORGO. RNNoise, pre-emphasis and Wiener filtering increased the word error rate, because they removed parts of the dysarthric speech along with the noise. DC offset removal and loudness normalization caused no loss. The default pipeline therefore uses only these two stages, and the remaining stages are kept as optional settings. The results are given in Table~\ref{tab:preprocessing_results}.
+
+
+{2. Dataset Audio Preprocessing and Normalization}
+
+The dataset preparation and normalization stage has been completed. The TORGO and UA-Speech recordings were converted to 16 kHz mono audio, normalized in loudness, trimmed where required, and checked for damaged or very short files. The final manifest contains 37,914 recordings from 43 speakers. The recordings have been divided into training, validation and test sets, and the six test speakers do not appear in the training or validation sets. The composition of the dataset is given in Table~\ref{tab:dataset_composition}.
+
+{3. ECAPA-TDNN Speaker Identity Module}
+
+The speaker identity module has been implemented using the pretrained ECAPA-TDNN model from SpeechBrain, and its fine-tuning on the project's speech data has been completed. The model was trained for five epochs with the AAM-Softmax loss, and the best checkpoint was selected using the validation Equal Error Rate (EER). On 1,000 recording pairs from speakers that were not used in training, the EER decreased from 21.2\% to 15.8\%, and the Area Under the Curve (AUC) increased from 0.868 to 0.913. The module produces a normalized 192-dimensional embedding for each speaker. The detailed results are given in Table~\ref{tab:ecapa_results}.
+
+% \clearpage
+
+%         \begin{figure}[hbt!]
+%                 \centering
+%                     \includegraphics[width=0.9\textwidth, center]{Graphics/implementation diagram.png}
+%                     \caption{Speech Restoration Model — implementation diagram }
+%                     \cite{codilime2022sdlc}
+%                     \end{figure}
+
+{4. Feature Extraction Development}
+
+The feature extraction stage has been completed. It takes the preprocessed waveform and computes the 80-bin Log-Mel spectrogram, the 120-dimensional MFCC matrix, the fundamental frequency (F0) using CREPE, and the Harmonic-to-Noise Ratio (HNR). These features are stored together as one feature bundle for each utterance. The Log-Mel settings are defined in one shared module, so that training, inference and evaluation all use the same representation. The Log-Mel spectrogram is the input of the speech restoration stage, and the MFCC matrix is the input of the intent classifier.
+
+{5. Synthetic Target Generation}
+
+The synthetic target generation pipeline has been implemented, and two sets of clean targets have been produced for the transcribed dysarthric recordings of TORGO. The first set contains 4,484 pairs generated from the transcripts with YourTTS \cite{casanova2022yourtts}, a multi-speaker model based on VITS. The speech was clear, but its average duration was 1.63 s compared with 3.68 s for the original recordings, and its similarity to the original speakers was low.
+
+The second set contains 4,418 pairs. Each dysarthric recording was matched with a healthy TORGO speaker reading the same sentence, and the healthy recording was converted towards the voice of the dysarthric speaker with FreeVC \cite{li2023freevc}. Using about 30 seconds of reference audio for each speaker increased the average speaker similarity of the converted targets from 0.12 to 0.20. This is still well below the value of 0.55 measured on real recordings, so preserving the speaker's identity in the synthetic targets remains a limitation.
+
+{6. Emergency Intent Classifier}
+
+The BiLSTM-based emergency intent classifier has been implemented and trained. It uses a two-layer bidirectional LSTM with temporal attention pooling, and it classifies an utterance into one of the ten emergency classes or a ``none'' class for ordinary speech. A dataset of 1,485 clips was prepared for training, validation and testing. The emergency phrases were generated with synthetic voices, and the ``none'' clips were taken from TORGO and UA-Speech. On 355 test clips, the classifier achieved an accuracy of 89.0\% and a macro-averaged emergency recall of 83.6\%. The recall is below the target of 95\%. The results for each class are given in Table~\ref{tab:intent_results}.
+
+{7. Backend, Database and Alert Modules}
+
+The backend has been developed with FastAPI. It provides services for user registration, speaker enrollment, speech enhancement, live audio streaming, caregiver registration, alert testing and history. Speaker embeddings, caregivers, sessions and alerts are stored in an SQLite database, with an optional Redis cache for the embeddings. This completes the speaker embedding database that was planned earlier. During enrollment, the embeddings of several recordings are averaged and stored for the user.
+
+The alert module sends push notifications through Firebase Cloud Messaging (FCM) and SMS messages through Twilio, and records every alert in the database. It has been tested in dry-run mode, in which the alert is processed and recorded but no message is sent. The backend and the Redis cache have also been packaged with Docker.
+
+{8. Evaluation Framework}
+
+An evaluation framework has been developed to measure the Word Error Rate (WER), Speaker Embedding Cosine Similarity (SECS), Mel-Cepstral Distortion (MCD), PESQ and latency. The WER is measured by transcribing the speech with the Whisper model \cite{radford2023whisper} and comparing the result with the reference text. The framework was used to measure the WER of the original dysarthric recordings, which serves as the baseline for the enhanced speech. The baseline is given in Table~\ref{tab:wer_baseline}. Automated tests have also been written for the main modules.
+
+
+\subsection{Work in Progress}
+
+
+Several important components of the proposed Dysarthric Speech Enhancement and Vocal Identity Preservation System are currently under active development. These ongoing activities focus on testing speaker verification, improving the speech restoration pipeline, developing the mobile application, and integrating the individually developed modules into a unified system.
+
+{1. Speaker Verification Testing}
+
+The fine-tuned ECAPA-TDNN model has been evaluated on pairs of recordings from the same and different speakers. The results show that dysarthric speakers are harder to verify than typical speakers, with an EER of 19.3\% compared with 12.9\%. Two real recordings of the same dysarthric speaker also have a similarity well below the target of 0.85 set in the proposal. The similarity results are therefore being compared with the values measured on real recordings, and a suitable decision threshold is yet to be selected.
+
+{2. Conformer-Based Speech Restoration}
+
+The main speech restoration part of the system has been developed and tested at the module level. The model takes an 80-bin Log-Mel spectrogram of dysarthric speech along with a 192-dimensional speaker embedding. It produces a corrected Log-Mel spectrogram at the same time resolution as the input. The encoder has several Conformer blocks. Each block combines a half-step feed-forward module, a multi-head self-attention module that captures long-range phonetic and prosodic relationships, and a depthwise separable convolution module that models local articulatory details like phoneme transitions and consonant boundaries. To meet the project's need for real-time latency, the encoder depth was cut from the usual twelve layers to six, based on the design trade-off found during the literature review. The feature-wise linear modulation (FiLM) technique was used for speaker identity conditioning. In this process, the speaker embedding is converted into per-channel scale and shift parameters, which are applied in every encoder block. This ensures the restoration process focuses on the target speaker's vocal traits rather than defaulting to a generic voice output.
+
+After the encoder, a Transformer-based decoder attends to the encoded representation to reconstruct the improved mel spectrogram. A five-layer convolutional Post-net then refines the specific spectral details through a residual correction step. The entire module has been built in PyTorch and fully supports variable-length input sequences through padding masks. It has been tested with synthetic input tensors to ensure correct input-output shape consistency and stable forward-pass performance on CPU. A combined L1 and L2 reconstruction loss function has also been set up for training with the synthetic "digital twin" targets generated by the VITS-based target generation pipeline. The next step is to integrate this module with the upstream feature extraction and speaker identity encoder outputs, and to start supervised training and evaluation based on the target Word Error Rate and Speaker Embedding Cosine Similarity metrics.
+
+{3. Mobile Application Development}
+
+The Flutter mobile application is under development. The screens for speaking, voice enrollment, caregiver registration and history have been written, together with the module that communicates with the backend. The application is yet to be tested on an Android phone with the complete system.
+
+{4. System Integration and Testing}
+
+The modules have been connected through a common pipeline that performs preprocessing, feature extraction, speaker embedding, restoration, waveform generation and intent classification in order, and records the time taken by each stage. The pipeline has been tested with placeholder modules in place of the models that are still being developed. Complete testing will be carried out when all the trained models are available.
+
+\subsection{Work Remaining}
+
+The audio processing, dataset preparation, speaker identity, synthetic target
+generation, intent classification and backend components have been developed.
+The Conformer-based restoration model, the mobile application and module
+integration are currently in progress. The following tasks remain to be
+completed before the pipeline can function end-to-end on a smartphone.
+
+1. HiFi-GAN Neural Vocoder Development
+
+The neural vocoder responsible for converting enhanced Mel spectrograms into
+playable waveforms has not yet been implemented. Remaining work includes
+integrating a HiFi-GAN generator with Multi-Receptive Field Fusion blocks,
+injecting speaker embedding conditioning into each residual block, training
+the Multi-Scale and Multi-Period discriminators, and validating output
+waveform quality against MOS and PESQ targets.
+
+2. Improvement of the Intent Classifier
+
+The emergency recall of the classifier must be increased from 83.6\% to the
+target of 95\%. The lowest recall was obtained for the Fall, Danger and Doctor
+classes. The emergency clips used so far are synthetic, so recordings of the
+emergency phrases spoken by real speakers, including dysarthric speech where
+possible, need to be collected. The classifier will then be retrained and
+tested on the output of the final vocoder, and the confidence thresholds will
+be calibrated again.
+
+3. Live Alert Testing
+
+The alert module has been tested only in dry-run mode. The remaining work
+includes configuring the FCM and Twilio accounts, sending real notifications
+and SMS messages to a caregiver's phone, and measuring the time between
+detection and delivery.
+
+4. Model Compression and On-Device Optimization
+
+None of the three-stage compression pipeline (magnitude-based pruning,
+INT8/INT4 post-training quantization via GPTQ, and Huffman coding of weight
+storage) has yet been applied to the trained models. This work is required
+to bring the combined ECAPA-TDNN, Conformer, HiFi-GAN, and BiLSTM models
+within the memory and compute constraints of a standard consumer
+smartphone.
+
+5. Mobile Application Testing and Deployment
+
+The mobile application must be built and tested on Android phones with the
+backend. This includes checking audio recording and playback, voice
+enrollment, caregiver alerts and session history, and testing the interface
+for ease of use by people with motor impairments.
+
+6. Final Evaluation
+
+The complete system must be evaluated using WER, SECS, MCD, PESQ and
+end-to-end latency. A listening test must also be conducted to obtain the Mean
+Opinion Score (MOS) of the enhanced speech.
+
+\chapter{OUTPUT}
+
+
+\subsection{Audio Acquisition and Preprocessing Output}
+
+The Audio Acquisition and Preprocessing modules produce a session-level
+visualization for each recorded session, allowing the behaviour of the
+voice activity detector to be inspected directly against the acquired
+waveform. For a given session, the continuous 16~kHz waveform captured
+from the microphone is plotted alongside frame-level Voice Activity
+Detection (VAD) decisions, with speech-labeled frames highlighted to
+indicate the regions the segmenter identified as voiced. This provides a
+visual record of how the VAD engine tracks speech activity across a
+session, including brief pauses and irregular pacing characteristic of
+dysarthric speech. Figures~\ref{fig:session-plot-1}
+through~\ref{fig:session-plot-3} present representative session plots
+obtained from three separate recording sessions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Graphics/session_plot_1.png}
+    \caption{Session plot showing acquired waveform with VAD-detected speech regions highlighted}
+    \label{fig:session-plot-1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Graphics/session_plot_2.png}
+    \caption{Session plot showing acquired waveform with VAD-detected speech regions highlighted}
+    \label{fig:session-plot-2}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{Graphics/session_plot_3.png}
+    \caption{Session plot showing acquired waveform with VAD-detected speech regions highlighted}
+    \label{fig:session-plot-3}
+\end{figure}
+
+\subsection{Preprocessing Evaluation Output}
+
+Table~\ref{tab:preprocessing_results} presents the effect of the preprocessing
+stages on 160 dysarthric sentences from TORGO, with 20 sentences from each of
+the eight speakers. The WER was measured with Whisper small.en after passing
+the speech through a pretrained vocoder. A lower WER and a higher SECS are
+better.
+
+\begin{table}[H]
+\centering
+\caption{Effect of Preprocessing Stages on Dysarthric Speech}
+\label{tab:preprocessing_results}
+\begin{tabularx}{\textwidth}{X l l}
+\toprule
+\textbf{Preprocessing Configuration} & \textbf{WER (\%)} & \textbf{SECS} \\
+\midrule
+No preprocessing & 43.6 & 0.62 \\
+\addlinespace
+DC offset removal and loudness normalization (current default) & 43.6 & 0.62 \\
+\addlinespace
+Default with pre-emphasis and Wiener filtering & 46.9 & 0.60 \\
+\addlinespace
+RNNoise only & 50.0 & 0.57 \\
+\addlinespace
+All stages & 52.7 & 0.54 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Dataset Preparation Output}
+
+Table~\ref{tab:dataset_composition} presents the composition of the final
+dataset. The training set contains 30,132 recordings, the validation set
+contains 3,337 recordings, and the test set contains 4,445 recordings.
+
+\begin{table}[H]
+\centering
+\caption{Composition of the Prepared Dataset}
+\label{tab:dataset_composition}
+\begin{tabularx}{\textwidth}{X X l l}
+\toprule
+\textbf{Dataset} & \textbf{Speaker Group} & \textbf{Speakers} & \textbf{Recordings} \\
+\midrule
+TORGO & Dysarthric & 8 & 5,568 \\
+\addlinespace
+TORGO & Typical & 7 & 10,974 \\
+\addlinespace
+UA-Speech & Dysarthric & 15 & 11,430 \\
+\addlinespace
+UA-Speech & Typical & 13 & 9,942 \\
+\midrule
+\textbf{Total} & & \textbf{43} & \textbf{37,914} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Speaker Verification Output}
+
+Table~\ref{tab:ecapa_results} presents the speaker verification results on
+1,000 pairs of recordings from the six test speakers. A lower EER and a higher
+AUC are better.
+
+\begin{table}[H]
+\centering
+\caption{Speaker Verification Results of ECAPA-TDNN}
+\label{tab:ecapa_results}
+\begin{tabularx}{\textwidth}{X l l}
+\toprule
+\textbf{Model and Test Pairs} & \textbf{EER (\%)} & \textbf{AUC} \\
+\midrule
+Pretrained model, all pairs & 21.2 & 0.868 \\
+\addlinespace
+Fine-tuned model, all pairs & 15.8 & 0.913 \\
+\addlinespace
+Fine-tuned model, TORGO & 18.1 & 0.918 \\
+\addlinespace
+Fine-tuned model, UA-Speech & 15.9 & 0.913 \\
+\addlinespace
+Fine-tuned model, dysarthric speakers & 19.3 & 0.889 \\
+\addlinespace
+Fine-tuned model, typical speakers & 12.9 & 0.939 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Baseline Intelligibility Output}
+
+Table~\ref{tab:wer_baseline} presents the WER of the original dysarthric
+recordings in TORGO, measured with Whisper small.en on up to 30 sentences from
+each speaker. The error of each recording is limited to 100\%. The speech of
+F04 and M03 is already clear, while the speech of M04 and F01 is the most
+difficult to recognize.
+
+\begin{table}[H]
+\centering
+\caption{Baseline WER of the Original Dysarthric Recordings}
+\label{tab:wer_baseline}
+\begin{tabularx}{\textwidth}{l X X X X X X X X X}
+\toprule
+\textbf{Speaker} & \textbf{F01} & \textbf{F03} & \textbf{F04} & \textbf{M01} & \textbf{M02} & \textbf{M03} & \textbf{M04} & \textbf{M05} & \textbf{All} \\
+\midrule
+WER (\%) & 66 & 27 & 4 & 59 & 58 & 2 & 76 & 46 & 43.5 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Emergency Intent Classification Output}
+
+Table~\ref{tab:intent_results} presents the results of the intent classifier on
+355 test clips, consisting of 205 emergency clips with synthetic voices and 150
+clips of ordinary speech. With the selected confidence thresholds, an alert was
+raised for 81.5\% of the emergency clips and for 2 of the 150 ordinary clips.
+These results do not yet show the performance on emergency phrases spoken by
+dysarthric speakers.
+
+\begin{table}[H]
+\centering
+\caption{Emergency Intent Classification Results on the Test Set}
+\label{tab:intent_results}
+\begin{tabularx}{\textwidth}{X l l l}
+\toprule
+\textbf{Class} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{Clips} \\
+\midrule
+Help & 87.0 & 80.0 & 25 \\
+Emergency & 83.3 & 100.0 & 20 \\
+Pain & 86.4 & 76.0 & 25 \\
+Fall & 85.7 & 60.0 & 20 \\
+Doctor & 93.8 & 75.0 & 20 \\
+Ambulance & 94.7 & 90.0 & 20 \\
+Hospital & 93.8 & 100.0 & 15 \\
+Danger & 100.0 & 75.0 & 20 \\
+Cannot Breathe & 85.0 & 85.0 & 20 \\
+Call Family & 47.5 & 95.0 & 20 \\
+None & 100.0 & 97.3 & 150 \\
+\midrule
+\textbf{Emergency classes (macro average)} & \textbf{85.7} & \textbf{83.6} & \textbf{205} \\
+\bottomrule
+\end{tabularx}
+\end{table}
