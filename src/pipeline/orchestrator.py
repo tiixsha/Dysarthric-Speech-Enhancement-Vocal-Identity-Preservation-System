@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import math
+import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -14,10 +17,12 @@ from common.audio import (
     TARGET_SAMPLE_RATE,
     ensure_float32_audio,
     load_audio_16k,
+    resample_16k,
     save_audio_16k,
 )
 from common.interfaces import (
     IntentClassifier,
+    IntentResult,
     NeuralVocoder,
     PipelineResult,
     SpeakerEncoder,
@@ -26,12 +31,23 @@ from common.interfaces import (
     StubRestorer,
     StubSpeakerEncoder,
     StubVocoder,
+    TranscriptClassifier,
+    UnusableAudioError,
 )
 from common.mel import compute_log_mel
 
+if TYPE_CHECKING:
+    from asr_resynthesis.pipeline import RecognizeAndResynthesize
+
+MAX_SECONDS = 30.0  # Whisper ignores anything after the first 30 s
+
 
 class SpeechEnhancementPipeline:
-    """Orchestrates preprocessing -> features -> embedding -> restore -> vocode -> classify."""
+    """Runs a recording through one of two routes.
+
+    With `resynthesizer` (the one the system uses): Whisper -> YourTTS -> classify.
+    Without it: preprocessing -> features -> embedding -> restore -> vocode -> classify.
+    """
 
     def __init__(
         self,
@@ -40,19 +56,31 @@ class SpeechEnhancementPipeline:
         vocoder: NeuralVocoder | None = None,
         classifier: IntentClassifier | None = None,
         device: str = "cpu",
+        resynthesizer: RecognizeAndResynthesize | None = None,
+        text_classifier: TranscriptClassifier | None = None,
     ) -> None:
         self.speaker_encoder = speaker_encoder or StubSpeakerEncoder()
         self.restorer = restorer or StubRestorer()
         self.vocoder = vocoder or StubVocoder()
         self.classifier = classifier or StubIntentClassifier()
         self.device = device
+        self.resynthesizer = resynthesizer
+        self.text_classifier = text_classifier
+        # The backend calls this from several threads, but the models take one at a time.
+        self._resynthesis_lock = threading.Lock()
 
     def run(
         self,
         audio: np.ndarray,
         sample_rate: int = TARGET_SAMPLE_RATE,
         speaker_embedding: np.ndarray | None = None,
+        voice_sample: str | Path | None = None,
     ) -> PipelineResult:
+        """`voice_sample` is a WAV of the user's voice, used only by the resynthesizer."""
+        if self.resynthesizer is not None:
+            return self._run_resynthesis(
+                audio, sample_rate, speaker_embedding, voice_sample
+            )
         timings: dict[str, float] = {}
 
         t0 = time.perf_counter()
@@ -103,6 +131,75 @@ class SpeechEnhancementPipeline:
             intent=intent,
             timings_ms=timings,
         )
+
+    def _run_resynthesis(
+        self,
+        audio: np.ndarray,
+        sample_rate: int,
+        speaker_embedding: np.ndarray | None,
+        voice_sample: str | Path | None,
+    ) -> PipelineResult:
+        # Whisper gets the recording as it is: preprocessing raised its error rate.
+        wav = resample_16k(audio, sample_rate)
+        if not np.any(wav):
+            raise UnusableAudioError("The recording is empty or silent.")
+        if len(wav) > MAX_SECONDS * TARGET_SAMPLE_RATE:
+            raise UnusableAudioError(
+                f"The recording is longer than {MAX_SECONDS:.0f} s."
+            )
+
+        t0 = time.perf_counter()
+        if speaker_embedding is None:
+            emb = self.speaker_encoder.encode(wav, TARGET_SAMPLE_RATE)
+        else:
+            emb = np.asarray(speaker_embedding, dtype=np.float32)
+        t1 = time.perf_counter()
+        with self._resynthesis_lock:
+            res = self.resynthesizer.run(wav, voice_sample, TARGET_SAMPLE_RATE)
+        t2 = time.perf_counter()
+
+        intent = self._classify_emergency(res.transcript, res.accepted, wav)
+        timings = {
+            "embedding": (t1 - t0) * 1000.0,
+            "asr": res.timings_ms["asr"],
+            "tts": res.timings_ms["tts"],
+            "classify": (time.perf_counter() - t2) * 1000.0,
+        }
+        timings["total"] = sum(timings.values())
+
+        status = "restored"
+        if not res.spoken:
+            status = "no_voice" if res.accepted else "unsure"
+        confidence = res.confidence
+        if confidence is not None and not math.isfinite(confidence):
+            confidence = None  # Whisper wrote nothing; infinity is not valid JSON
+        return PipelineResult(
+            enhanced_audio=res.audio,
+            sample_rate=TARGET_SAMPLE_RATE,
+            speaker_embedding=emb,
+            enhanced_mel=compute_log_mel(res.audio, TARGET_SAMPLE_RATE),
+            intent=intent,
+            timings_ms=timings,
+            status=status,
+            transcript=res.transcript,
+            transcript_confidence=confidence,
+        )
+
+    def _classify_emergency(
+        self, transcript: str, trusted: bool, wav: np.ndarray
+    ) -> IntentResult:
+        """A trusted transcript decides alone. Otherwise the original recording is
+        checked too, and either one can raise the alert.
+
+        The restored speech is never classified: the audio classifier learned its
+        emergencies from YourTTS voices, so it gives false alerts on them.
+        """
+        if self.text_classifier is not None:
+            intent = self.text_classifier.classify(transcript)
+            if trusted or intent.is_emergency:
+                return intent
+        mel = compute_log_mel(wav, TARGET_SAMPLE_RATE)
+        return self.classifier.classify(compute_mfcc(mel))
 
     def run_wav(
         self,

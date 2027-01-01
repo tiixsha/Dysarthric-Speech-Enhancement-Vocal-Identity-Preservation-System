@@ -92,6 +92,14 @@ class ProjectPaths:
         return self.intent_dir / "checkpoints" / "bilstm_intent_best.pt"
 
     @property
+    def intent_clinc_path(self) -> Path:
+        return self.intent_dir / "text" / "clinc150.json"
+
+    @property
+    def intent_text_checkpoint_path(self) -> Path:
+        return self.intent_dir / "checkpoints" / "text_intent_best.pt"
+
+    @property
     def restoration_dir(self) -> Path:
         return self.data_dir / "restoration"
 

@@ -18,7 +18,7 @@ Status key: **DONE** / **PARTIAL** / **NOT STARTED**.
 | 5 | Vocoder | PARTIAL (Tiya, on `feat/hifigan-vocoder`) |
 | 6 | Speech restoration model | PARTIAL (Whisper + YourTTS works from the command line; not yet in the backend) |
 | 7 | Emergency phrase dataset | DONE (synthetic voices only) |
-| 8 | Intent classifier | DONE (recall below target) |
+| 8 | Intent classifier | DONE (text version; audio version in the backlog) |
 | 9 | Backend: server, storage, alerts | DONE (SQLite, not PostgreSQL) |
 | 10 | Flutter mobile app | PARTIAL (Dart files not pushed) |
 | 11 | Integration, latency, export | PARTIAL (Docker only) |
@@ -273,14 +273,50 @@ plus TORGO/UA-Speech "none" distractors and noise augmentation.
 Left (quality): no real dysarthric recordings of the phrases. Add team
 recordings and simulated dysarthria if time allows.
 
-## Step 8 - Intent classifier — DONE
+## Step 8 - Intent classifier — DONE (text version, 2026-12-31)
 
-`src/intent_classifier/`: BiLSTM 2x256 + attention pooling, CMVN, SpecAugment,
-class weights; thresholds 0.85 (0.70 for Cannot Breathe).
-Test: 89% accuracy, macro emergency recall 0.836 direct, 0.777 through the vocoder.
+**Text version (used by the backend).** `src/intent_classifier/text_data.py`,
+`text_model.py`, `text_train.py`: Whisper transcript -> frozen MiniLM word vectors ->
+BiLSTM + attention -> 10 classes + "none". Train with
+`python -m intent_classifier.text_train` (about 40 s); the model is
+`data/intent/checkpoints/text_intent_best.pt`, which is not in git.
 
-Left: recall is below the 95% target. Retrain on the final vocoder's output
-once Steps 5-6 are done.
+| Test | Result |
+|---|---|
+| Emergency sentences, new wordings (80) | 96.3% raise an alert, 93.8% also name the right class |
+| Ordinary sentences, CLINC150 (5,439) | 0.2% false alerts |
+| Tricky sentences, e.g. "my uncle drives an ambulance" (32) | 6.2% false alerts |
+| Whisper text of synthetic emergency clips, confident (132) | 88.6% raise an alert |
+| Same, unsure (73) | 39.7% raise an alert |
+| Whisper text of real ordinary clips (455) | 3 false alerts, all on unsure transcripts |
+
+The written sentences are ours, and the emergency clips are synthetic voices saying
+phrases that are also in training. No real dysarthric emergency speech has been tested.
+Short words were added to training after a first look at the real clips, so those false
+alert counts may be slightly optimistic.
+
+In the backend: a confident transcript decides alone. When Whisper is unsure, the text or
+the audio version (on the original recording) can raise the alert.
+
+**Audio version (first version, backup only).** BiLSTM on MFCC, thresholds 0.85 (0.70 for
+Cannot Breathe). 89% accuracy, macro emergency recall 0.836 on synthetic voices. All its
+emergency clips are YourTTS and all its "none" clips are real, so it partly learned the
+voice: it gives false alerts on 99 of 300 ordinary sentences spoken by YourTTS, and on 0
+of the 300 original recordings. Never run it on restored speech.
+
+**Backlog: classify the original recording.** Test with 10 ordinary UA-Speech words
+standing in for emergency words, 15 dysarthric speakers, thresholds at 5% false alerts:
+
+| Input | Words found |
+|---|---|
+| Restored speech | 38% |
+| Whisper text (untrained Whisper) | 41-44% |
+| Original audio, Whisper encoder features, trained on YourTTS voices | 36% |
+| Same, trained on healthy speakers | 61% |
+| Same, healthy speakers + 2 recordings by the user of each word | 83% |
+
+To do: record the emergency phrases with real people, record each phrase twice at
+enrolment, then train a small classifier on Whisper encoder features.
 
 ## Step 9 - Backend — DONE
 

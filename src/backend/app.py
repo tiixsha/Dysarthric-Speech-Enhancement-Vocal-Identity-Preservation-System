@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from backend.alerts import AlertDispatcher
@@ -24,6 +25,7 @@ from common.audio import (
     to_mono,
 )
 from common.config import PATHS
+from common.interfaces import PipelineResult, UnusableAudioError
 from pipeline.orchestrator import SpeechEnhancementPipeline
 
 
@@ -69,41 +71,39 @@ def _encode_wav_b64(audio: np.ndarray, sr: int = TARGET_SAMPLE_RATE) -> str:
 
 
 def _build_default_pipeline() -> SpeechEnhancementPipeline:
-    """Load real ECAPA, restoration, HiFi-GAN and BiLSTM models when DYSARTHRIA_LOAD_MODELS=1."""
+    """Load real ECAPA, Whisper, YourTTS and BiLSTM models when DYSARTHRIA_LOAD_MODELS=1."""
     if os.environ.get("DYSARTHRIA_LOAD_MODELS") != "1":
         return SpeechEnhancementPipeline(device="cpu")
 
+    from asr_resynthesis.pipeline import RecognizeAndResynthesize
     from common.speaker import ECAPASpeakerEncoder
     from intent_classifier.model import BiLSTMIntentClassifier
-    from vocoder.hifigan import HiFiGANVocoder
+    from intent_classifier.text_model import TextIntentClassifier
 
     encoder = ECAPASpeakerEncoder(
         pretrained_dir=PATHS.ecapa_pretrained_dir,
         checkpoint_path=PATHS.ecapa_checkpoint_path,
     )
-    vocoder = HiFiGANVocoder(
-        pretrained_dir=PATHS.vocoder_pretrained_dir,
-        checkpoint_path=PATHS.vocoder_checkpoint_path,
-        device=encoder.device,
-    )
     classifier = BiLSTMIntentClassifier(
         checkpoint_path=PATHS.intent_checkpoint_path,
         device=encoder.device,
     )
-    restorer = None  # identity stub until a restoration checkpoint is trained
-    if PATHS.restoration_checkpoint_path.exists():
-        from restoration.inference import ConformerRestorer
-
-        restorer = ConformerRestorer(
-            PATHS.restoration_checkpoint_path, device=encoder.device
-        )
     return SpeechEnhancementPipeline(
         speaker_encoder=encoder,
-        restorer=restorer,
-        vocoder=vocoder,
         classifier=classifier,
         device=encoder.device,
+        resynthesizer=RecognizeAndResynthesize(),
+        text_classifier=TextIntentClassifier(device=encoder.device),
     )
+
+
+def _restoration_fields(res: PipelineResult) -> dict[str, object]:
+    """What the app needs to know about the audio; see `RestoreStatus`."""
+    return {
+        "status": res.status,
+        "transcript": res.transcript,
+        "transcript_confidence": res.transcript_confidence,
+    }
 
 
 def create_app(
@@ -193,7 +193,15 @@ def create_app(
             ) from exc
 
         speaker_emb = _get_cached_embedding(req.user_id)
-        res = pipe.run(wav, sr, speaker_embedding=speaker_emb)
+        try:
+            res = pipe.run(
+                wav,
+                sr,
+                speaker_embedding=speaker_emb,
+                voice_sample=store.get_voice_sample(req.user_id),
+            )
+        except UnusableAudioError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         if speaker_emb is None:
             store.save_embedding(req.user_id, res.speaker_embedding)
@@ -217,6 +225,7 @@ def create_app(
 
         return {
             "user_id": req.user_id,
+            **_restoration_fields(res),
             "enhanced_audio_b64": _encode_wav_b64(res.enhanced_audio, res.sample_rate),
             "sample_rate": res.sample_rate,
             "intent": {
@@ -251,7 +260,20 @@ def create_app(
                     pcm16 = np.frombuffer(msg["bytes"], dtype=np.int16)
                     wav = pcm16.astype(np.float32) / 32768.0
                     emb = _get_cached_embedding(user_id)
-                    res = pipe.run(wav, TARGET_SAMPLE_RATE, speaker_embedding=emb)
+                    try:
+                        # In a thread, so other requests are not held up meanwhile.
+                        res = await run_in_threadpool(
+                            pipe.run,
+                            wav,
+                            TARGET_SAMPLE_RATE,
+                            speaker_embedding=emb,
+                            voice_sample=store.get_voice_sample(user_id),
+                        )
+                    except UnusableAudioError as exc:
+                        await websocket.send_text(
+                            json.dumps({"type": "error", "detail": str(exc)})
+                        )
+                        continue
                     alerts = []
                     if res.intent.is_emergency:
                         alerts = dispatcher.dispatch_emergency(
@@ -261,6 +283,7 @@ def create_app(
                         json.dumps(
                             {
                                 "type": "enhanced",
+                                **_restoration_fields(res),
                                 "enhanced_audio_b64": _encode_wav_b64(
                                     res.enhanced_audio, res.sample_rate
                                 ),

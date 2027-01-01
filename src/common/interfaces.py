@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 
 import librosa
 import numpy as np
@@ -34,6 +34,17 @@ class IntentResult:
     probabilities: dict[str, float] = field(default_factory=dict)
 
 
+class UnusableAudioError(ValueError):
+    """The recording itself cannot be processed (empty, silent or too long)."""
+
+
+# restored: `enhanced_audio` is the enhanced speech.
+# unsure:   the words were not recognised with enough confidence; ask to repeat.
+# no_voice: the words were recognised, but there is no voice sample to speak them with.
+# For the last two, `enhanced_audio` is the original recording.
+RestoreStatus = Literal["restored", "unsure", "no_voice"]
+
+
 @dataclass
 class PipelineResult:
     """Full output of one end-to-end pipeline pass."""
@@ -44,6 +55,10 @@ class PipelineResult:
     enhanced_mel: np.ndarray
     intent: IntentResult
     timings_ms: dict[str, float]
+    status: RestoreStatus = "restored"
+    # Only set by Recognise -> Resynthesize; the text is a guess when `unsure`.
+    transcript: str | None = None
+    transcript_confidence: float | None = None
 
 
 class SpeakerEncoder(Protocol):
@@ -68,6 +83,11 @@ class NeuralVocoder(Protocol):
 class IntentClassifier(Protocol):
     def classify(self, mfcc: np.ndarray) -> IntentResult:
         """Classify [120, T] MFCC matrix across emergency classes or 'none'."""
+
+
+class TranscriptClassifier(Protocol):
+    def classify(self, text: str) -> IntentResult:
+        """Classify a transcript across emergency classes or 'none'."""
 
 
 class StubSpeakerEncoder:

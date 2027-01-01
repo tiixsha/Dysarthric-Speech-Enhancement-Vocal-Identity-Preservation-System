@@ -35,7 +35,8 @@ class ResynthesisResult:
     """Output of Recognise -> Resynthesize.
 
     `accepted` is False when the transcript was not trusted; `audio` is then the
-    original recording and `transcript` is only a guess.
+    original recording and `transcript` is only a guess. `spoken` is False whenever
+    `audio` is the original: not accepted, or no voice sample was given.
     """
 
     transcript: str
@@ -44,6 +45,7 @@ class ResynthesisResult:
     timings_ms: dict[str, float]
     confidence: float | None = None
     accepted: bool = True
+    spoken: bool = True
 
 
 def read_cutoff(source: str) -> float | None:
@@ -187,23 +189,25 @@ class RecognizeAndResynthesize:
     def run(
         self,
         audio: np.ndarray,
-        reference_wav: str | Path,
+        reference_wav: str | Path | None,
         sample_rate: int = TARGET_SAMPLE_RATE,
     ) -> ResynthesisResult:
         t0 = time.perf_counter()
         transcript, confidence = self.recognizer.transcribe_scored(audio, sample_rate)
         asr_ms = (time.perf_counter() - t0) * 1000.0
 
-        if self.min_confidence is not None and (
-            not transcript or confidence < self.min_confidence
-        ):
+        accepted = self.min_confidence is None or (
+            bool(transcript) and confidence >= self.min_confidence
+        )
+        if not accepted or reference_wav is None:
             return ResynthesisResult(
                 transcript=transcript,
                 audio=ensure_float32_audio(audio),
                 sample_rate=sample_rate,
                 timings_ms={"asr": asr_ms, "tts": 0.0, "total": asr_ms},
                 confidence=confidence,
-                accepted=False,
+                accepted=accepted,
+                spoken=False,
             )
 
         t1 = time.perf_counter()
