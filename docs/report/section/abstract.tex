@@ -1,0 +1,11 @@
+\pagenumbering{roman}
+\setcounter{page}{1}
+\chapter*{ABSTRACT}
+
+\addcontentsline{toc}{chapter}{ABSTRACT}
+Dysarthria is a motor speech disorder that reduces the intelligibility of speech, while the affected person still knows what they want to say. This project develops a software-based system that converts dysarthric speech into clear speech, preserves the vocal identity of the speaker, and alerts caregivers when an emergency phrase is detected. The TORGO and UA-Speech databases were prepared, giving 37,914 recordings from 43 speakers. In the restoration module, a fine-tuned Whisper model transcribes the speech, and YourTTS speaks the text in a voice based on the user's own recordings. The restored speech has a Word Error Rate of 39.1 percent on new sentences from speakers included in training. A fine-tuned ECAPA-TDNN speaker encoder, with an Equal Error Rate of 15.8 percent, measures how well the voice is preserved. An intent classifier for ten emergency classes and a backend for storage and alerts have also been developed. The remaining work includes classifying the intent from the recognized text, integrating the modules, completing the mobile application, and conducting a listening test.
+
+%New Paragraph
+\par
+\textbf{Keywords:} Dysarthric speech enhancement, vocal identity preservation, automatic speech recognition, Whisper, YourTTS, ECAPA-TDNN, emergency intent detection.
+

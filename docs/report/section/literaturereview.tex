@@ -1,0 +1,92 @@
+\chapter{LITERATURE REVIEW}
+
+Green and Carmichael \cite{green2004revisiting} studied how the intelligibility of dysarthric speech can be measured automatically. They used the likelihood scores of a speech recognizer as a measure of the effort needed by a listener. This research supports our use of a speech recognizer to measure intelligibility, since listening tests cannot be repeated after every experiment.
+
+Kim et al. \cite{kim2008ua} introduced the UA-Speech database, which became a benchmark for dysarthric word recognition. In other words, their work created a standard for evaluating how algorithms interpret pathological speech. This database serves as a component of our training pipeline, allowing us to model variety in dysarthria severity during the initial phases of development.
+
+Rudzicz et al. \cite{rudzicz2012torgo} introduced the TORGO database, which includes acoustic data from speakers with Cerebral Palsy and ALS. In other words, their work provided high-fidelity recordings necessary to study specific phonetic deviations. We use the TORGO dataset to train and evaluate our restoration models on sentences spoken by people with dysarthria.
+
+Han et al. \cite{han2015deep} introduced deep compression techniques to reduce the size of neural networks. In other words, their work made it possible to run complex models on devices with limited memory. This research serves as a pillar for our Model Slimming Strategy, providing the justification for compressing our models to ensure they remain functional on standard smartphones.
+
+Jia et al. \cite{jia2018transfer} demonstrated that speaker embeddings could be transferred from verification systems to multispeaker models. In other words, their work showed that it is possible to decouple vocal identity from linguistic content. This motivated our approach to speaker preservation, where we use an identity encoder to ensure the output of our project sounds like the original user.
+
+Larson et al. \cite{larson2019intent} introduced a dataset for evaluating intent classifiers on queries that do not belong to any supported intent. In other words, their work showed that a classifier must be tested on out-of-scope inputs as well as on its own classes. This motivated the ``none'' class of our intent classifier, which represents ordinary speech and prevents it from raising an alert.
+
+Desplanques et al. \cite{desplanques2020ecapa} proposed the ECAPA-TDNN architecture for highly accurate speaker verification. In other words, their work created a way to extract a robust vocal fingerprint even from audio with noise or distortions. This architecture is the foundation for our identity encoder, allowing our project to capture the unique timbre of a speaker with minimal data.
+
+Gulati et al. \cite{gulati2020conformer} proposed the Conformer architecture, which uses a combination of self-attention and convolution. In other words, their work created a model capable of understanding both long-term speech structure and short-term transitions. The Conformer was the foundation of the two restoration models trained first in this project, with the number of layers reduced to limit latency.
+
+Kong et al. \cite{kong2020hifigan} proposed HiFi-GAN, a network for fast, high-quality speech synthesis. In other words, their work solved the problem of robotic audio by producing natural waveforms at high speeds. The decoder of YourTTS, which produces the restored speech in our project, follows the HiFi-GAN generator.
+
+Kim et al. \cite{kim2021vits} proposed VITS, which enables end-to-end synthetic speech generation conditioned on speaker profiles. In other words, their work made it possible to create a ``Digital Twin'' of a person's voice. VITS is the basis of YourTTS, which speaks the recognized text in our project.
+
+Hamill et al. \cite{hamill2009emergency} developed an automated speech recognition interface for personal emergency response systems. In other words, their work showed that spoken responses can be used to call for help without pressing a button. This motivated the inclusion of the alert module in our project, ensuring the system can automatically notify help when critical phrases are detected.
+
+Frantar et al. \cite{frantar2022gptq} introduced GPTQ, a quantization method that reduces model size with minimal accuracy loss. In other words, their work provided a way to make large models small enough for limited hardware. These concepts are planned as the final step of our Model Slimming Strategy.
+
+Huang et al. \cite{huang2021twostage} proposed a two-stage method for converting dysarthric speech into clearer speech while keeping the speaker's identity. In other words, their work treated clarity and identity as two separate problems. This is close to our own finding that the words and the voice are easier to handle in separate steps.
+
+Radford et al. \cite{radford2023whisper} introduced Whisper, a speech recognition model trained on a very large collection of transcribed audio. In other words, their work produced a recognizer that remains usable on speech that differs from its training data. Whisper is used in our project both to measure intelligibility and as the first step of the adopted restoration method.
+
+Singh et al. \cite{singh2025robust} evaluated Whisper models for dysarthric speech recognition on speakers who were not included in training. In other words, their work examined whether a recognizer adapted to some speakers also helps others. The same question is central to our evaluation, in which unseen speakers are reported separately.
+
+Casanova et al. \cite{casanova2022yourtts} proposed YourTTS, which extends VITS to imitate the voice of a new speaker from a short recording. Li et al. \cite{li2023freevc} proposed FreeVC, which changes the voice of a recording without using its text. We used both models to generate training targets, and YourTTS is also the second step of the adopted restoration method.
+
+Wortsman et al. \cite{wortsman2022robust} showed that averaging the weights of a pretrained model and its fine-tuned version can keep the benefit of fine-tuning without losing the general ability of the pretrained model. We applied the same idea to Whisper so that training on a few dysarthric speakers does not harm the recognition of new speakers.
+
+Table~\ref{tab:literature} provides a summary of the literature reviewed, highlighting
+the key contributions and motivations for this work.
+
+{\setstretch{1.15}
+\begin{longtable}{|L{2.6cm}|L{3.4cm}|L{3.4cm}|L{3.4cm}|}
+\caption{Summary of the Reviewed Literature}
+\label{tab:literature}\\
+\hline
+\textbf{Authors} & \textbf{Paper Title (Year)} & \textbf{Key Contribution} & \textbf{Motivation} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Authors} & \textbf{Paper Title (Year)} & \textbf{Key Contribution} & \textbf{Motivation} \\ \hline
+\endhead
+
+Green and Carmichael \cite{green2004revisiting} & Revisiting Dysarthria Assessment Intelligibility Metrics (2004) & Measured intelligibility with the scores of a speech recognizer. & Supports the use of a recognizer to measure intelligibility. \\ \hline
+
+Kim et al. \cite{kim2008ua} & Dysarthric Speech Database for Universal Access Research (2008) & Introduced a benchmark database of isolated words spoken by people with cerebral palsy. & Provided the foundational dataset for training our models on isolated words. \\ \hline
+
+Rudzicz et al. \cite{rudzicz2012torgo} & The TORGO Database of Acoustic and Articulatory Speech (2012) & Provided a diverse dataset of speakers with Cerebral Palsy and ALS. & Essential for fine-tuning our project to various neurological speech patterns. \\ \hline
+
+Han et al. \cite{han2015deep} & Deep Compression: Compressing Deep Neural Networks (2016) & Proposed pruning and quantization to reduce neural network size. & Serves as a pillar for our Model Slimming Strategy for mobile deployment. \\ \hline
+
+Jia et al. \cite{jia2018transfer} & Transfer Learning from Speaker Verification (2018) & Demonstrated decoupling of speaker identity from linguistic content. & Inspired our strategy to preserve the user's unique vocal identity. \\ \hline
+
+Larson et al. \cite{larson2019intent} & Intent Classification and Out-of-Scope Prediction (2019) & Provided a dataset for testing classifiers on out-of-scope inputs. & Motivated the ``none'' class for ordinary speech. \\ \hline
+
+Desplanques et al. \cite{desplanques2020ecapa} & ECAPA-TDNN: Emphasized Channel Attention (2020) & Developed robust speaker verification via channel attention and feature aggregation. & Foundation for our identity encoder to extract vocal fingerprints from degraded audio. \\ \hline
+
+Gulati et al. \cite{gulati2020conformer} & Conformer: Convolution-augmented Transformer (2020) & Combined Transformers and CNNs to capture global and local speech dependencies. & Foundation of the two restoration models trained first. \\ \hline
+
+Kong et al. \cite{kong2020hifigan} & HiFi-GAN: Generative Adversarial Networks (2020) & Proposed high-fidelity and extremely fast neural vocoding for speech synthesis. & Basis of the decoder in YourTTS. \\ \hline
+
+Kim et al. \cite{kim2021vits} & Conditional Variational Autoencoder (VITS) (2021) & Proposed end-to-end TTS synthesis conditioned on speaker voice profiles. & Basis of YourTTS, used for speech synthesis. \\ \hline
+
+Hamill et al. \cite{hamill2009emergency} & Automated Speech Recognition Interface for Personal Emergency Response Systems (2009) & Developed a spoken interface for calling emergency help. & Justified the inclusion of the emergency alert module for caregiver notifications. \\ \hline
+
+Frantar et al. \cite{frantar2022gptq} & GPTQ: Accurate Post-Training Quantization (2022) & Introduced accurate post-training quantization for large models. & Planned as the final step of our slimming strategy. \\ \hline
+
+Huang et al. \cite{huang2021twostage} & Two-Stage Paradigm for Preserving Speaker Identity in Dysarthric Voice Conversion (2021) & Separated the improvement of clarity from the preservation of identity. & Supports handling words and voice in separate steps. \\ \hline
+
+Casanova et al. \cite{casanova2022yourtts} & YourTTS (2022) & Extended VITS to imitate a new voice from a short recording. & Used for training targets and for the adopted restoration method. \\ \hline
+
+Wortsman et al. \cite{wortsman2022robust} & Robust Fine-Tuning of Zero-Shot Models (2022) & Averaged the weights of a pretrained and a fine-tuned model. & Used to protect unseen speakers when Whisper is fine-tuned. \\ \hline
+
+Radford et al. \cite{radford2023whisper} & Robust Speech Recognition via Large-Scale Weak Supervision (2023) & Trained a recognizer on a very large collection of audio. & Recognizer of the adopted method and measure of WER. \\ \hline
+
+Li et al. \cite{li2023freevc} & FreeVC (2023) & Converted the voice of a recording without using text. & Used to generate the second set of training targets. \\ \hline
+
+Singh et al. \cite{singh2025robust} & Robust Cross-Etiology and Speaker-Independent Dysarthric Speech Recognition (2025) & Evaluated Whisper on unseen dysarthric speakers. & Motivated the separate evaluation of unseen speakers. \\ \hline
+
+\end{longtable}}
+
+
+
+Although previous studies have introduced important datasets, speech enhancement models, speaker verification techniques, and model compression methods, most focus on individual aspects of dysarthric speech processing rather than providing a complete real-time assistive solution. Existing systems often require large computational resources, lack effective speaker identity preservation, depend on limited parallel training data, or are unsuitable for deployment on mobile devices. In addition, few solutions integrate practical assistive features such as emergency intent detection and caregiver alerts. Our project addresses these gaps by developing a system that combines speech restoration, speaker identity preservation, emergency intent recognition and caregiver notification, and by evaluating it separately on speakers who were included in training and on speakers who were not.

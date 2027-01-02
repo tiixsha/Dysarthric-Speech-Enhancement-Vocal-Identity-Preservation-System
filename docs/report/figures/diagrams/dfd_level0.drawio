@@ -1,0 +1,91 @@
+<mxfile host="Electron" scale="1" border="0">
+  <diagram name="Page-1" id="BSuVBCEasZKU2vd5WoZM">
+    <mxGraphModel grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="0" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-2" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=19;fontFamily=Arial;" value="&lt;div&gt;0&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;Dysarthric Speech Enhancement and Vocal Identity Preservation System" vertex="1">
+          <mxGeometry height="155" width="160" x="345" y="180" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-1" parent="1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=none;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="210" width="210" x="320" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-7" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="60" width="170" x="690" y="235" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-8" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=19;fontFamily=Arial;" value="Caregiver" vertex="1">
+          <mxGeometry height="40" width="160" x="695" y="245" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-9" connectable="0" parent="1" style="group;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="60" width="170" x="-20" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-3" parent="Ls9M9udCDHgDwmwJctsY-9" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;fontFamily=Arial;" value="" vertex="1">
+          <mxGeometry height="60" width="170" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-4" parent="Ls9M9udCDHgDwmwJctsY-9" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=19;fontFamily=Arial;" value="Dysarthric User" vertex="1">
+          <mxGeometry height="40" width="160" x="5" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-11" edge="1" parent="1" style="endArrow=none;html=1;rounded=0;fontFamily=Arial;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="60" y="220" as="sourcePoint" />
+            <mxPoint x="60" y="120" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-12" edge="1" parent="1" source="Ls9M9udCDHgDwmwJctsY-1" style="endArrow=none;html=1;rounded=0;exitX=0.379;exitY=0.016;exitDx=0;exitDy=0;startArrow=classic;startFill=1;exitPerimeter=0;fontFamily=Arial;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="400" y="120" />
+            </Array>
+            <mxPoint x="355.37378797541544" y="120.75378797541498" as="sourcePoint" />
+            <mxPoint x="60" y="120" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-13" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=19;fontFamily=Arial;" value="Provide speech input" vertex="1">
+          <mxGeometry height="40" width="220" x="120" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-14" edge="1" parent="1" source="Ls9M9udCDHgDwmwJctsY-1" style="endArrow=none;html=1;rounded=0;exitX=0.381;exitY=0.987;exitDx=0;exitDy=0;startArrow=none;startFill=0;exitPerimeter=0;fontFamily=Arial;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="400" y="400" />
+            </Array>
+            <mxPoint x="420" y="370.00000000000006" as="sourcePoint" />
+            <mxPoint x="65" y="400" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-15" edge="1" parent="1" style="endArrow=classic;html=1;rounded=0;endFill=1;startArrow=none;startFill=0;fontFamily=Arial;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="65" y="400" as="sourcePoint" />
+            <mxPoint x="65.14" y="280" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-17" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=19;fontFamily=Arial;" value="Provide enhanced speech output" vertex="1">
+          <mxGeometry height="40" width="290" x="100" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-18" edge="1" parent="1" style="endArrow=none;html=1;rounded=0;endFill=0;startArrow=classic;startFill=1;fontFamily=Arial;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="780" y="235" as="sourcePoint" />
+            <mxPoint x="780" y="120" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-19" edge="1" parent="1" style="endArrow=none;html=1;rounded=0;entryX=0.571;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;startArrow=none;startFill=0;endFill=0;fontFamily=Arial;" target="Ls9M9udCDHgDwmwJctsY-1" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <Array as="points">
+              <mxPoint x="440" y="120" />
+            </Array>
+            <mxPoint x="780" y="120" as="sourcePoint" />
+            <mxPoint x="440" y="120" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="Ls9M9udCDHgDwmwJctsY-20" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontSize=19;fontFamily=Arial;" value="Provide emergency alert" vertex="1">
+          <mxGeometry height="40" width="220" x="505" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="hJCFOxfQfvEE7XOfpWx--1" edge="1" parent="1" style="endArrow=none;html=1;rounded=0;entryX=0.922;entryY=0.238;entryDx=0;entryDy=0;entryPerimeter=0;fontFamily=Arial;" target="Ls9M9udCDHgDwmwJctsY-1" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="336" y="210" as="sourcePoint" />
+            <mxPoint x="456" y="210" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

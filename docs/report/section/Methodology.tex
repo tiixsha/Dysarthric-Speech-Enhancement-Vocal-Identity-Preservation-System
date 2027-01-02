@@ -1,0 +1,261 @@
+\chapter{METHODOLOGY}
+\label{chap:methodology}
+
+This chapter describes the adopted design of the system. Where the implementation differs from the design in the proposal, the change is stated here, and all the changes are summarized with their reasons in Table~\ref{tab:deviations}. The results that led to the changes are presented in Chapter~\ref{chap:output}.
+
+\section{SYSTEM BLOCK DIAGRAM}
+
+Figure~\ref{fig:architecture} shows the adopted design of the system, and Table~\ref{tab:module_status} gives the status of its modules.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/diagrams/system_architecture.pdf}
+    \caption{Block Diagram of the System}
+    \label{fig:architecture}
+\end{figure}
+
+\subsection{Audio Acquisition Layer}
+
+The audio acquisition layer begins by capturing acoustic pressure variations using the smartphone's MEMS microphone, which converts the incoming sound waves into a continuous analog electrical signal. This signal is digitized by the onboard Analog to Digital Converter (ADC) to produce a Pulse Code Modulation (PCM) stream. The captured audio is verified against the target format of 16 kHz, 16-bit PCM and resampled only when necessary. The steps are shown in Figure~\ref{fig:acquisition}.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/diagrams/audio_acquisition.pdf}
+    \caption{Audio Acquisition and Utterance Detection}
+    \label{fig:acquisition}
+\end{figure}
+
+The PCM stream is divided into non-overlapping 30 ms frames for voice activity detection (VAD). Each frame is classified as speech or silence by the WebRTC VAD engine in Mode 1, a less aggressive setting that avoids missing soft dysarthric speech. The decisions are kept in a sliding buffer of 300 ms. An utterance starts when more than half of the frames in the buffer are speech and ends when more than half of them are silence. The 500 ms of audio before the start is also included, so that the beginning of a word is not lost.
+
+Two checks are then applied to the complete utterance. Utterances shorter than 400 ms are rejected. The remaining utterances are checked again with the stricter Mode 2 and are rejected if less than 30\% of their frames contain speech. Rejected utterances are stored separately for inspection. Only accepted utterances are passed to the next stage.
+
+\subsection{Dataset}
+\label{sec:dataset}
+
+\subsubsection{1. Dataset Collection Strategy}
+
+The system combines two dysarthric speech datasets, TORGO \cite{rudzicz2012torgo} and UA-Speech \cite{kim2008ua}. Both also contain recordings of typical speakers. TORGO contains sentences and single words, while UA-Speech contains only single words. VoxCeleb \cite{chung2018voxceleb2} is not used directly. It is the data on which the pretrained speaker encoder was trained before it was fine-tuned in this project. Table~\ref{tab:dataset_strategy} summarizes the role of each dataset.
+
+\begin{table}[!htbp]
+\centering
+\caption{Role of the Datasets in the Project}
+\label{tab:dataset_strategy}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+\textbf{Dataset} & \textbf{Content} & \textbf{Use in the Project} \\
+\midrule
+TORGO & Dysarthric and typical speakers, sentences and words & Speaker encoder, Whisper fine-tuning, ordinary speech for the intent classifier, evaluation \\
+\addlinespace
+UA-Speech & Dysarthric and typical speakers, single words & Speaker encoder, Whisper fine-tuning, ordinary speech for the intent classifier, evaluation \\
+\addlinespace
+VoxCeleb & Many speakers, interviews & Training data of the pretrained speaker encoder \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{2. Dataset Preprocessing}
+
+The steps used to prepare the recordings are shown in Figure~\ref{fig:dataset_preprocessing}. The dataset preprocessing begins with file filtering to retain only valid audio files, followed by resampling every recording to 16 kHz. Stereo sources are converted to mono, and the DC offset is removed. Utterances lasting 0.4 s or longer are then normalized to $-23$ LUFS using BS.1770 metering, while shorter utterances are scaled by RMS energy. Finally, very short files are flagged or discarded, and a manifest is generated that lists the speaker, group, transcript, duration and split of each recording.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/diagrams/dataset_preprocessing.pdf}
+    \caption{Dataset Preprocessing}
+    \label{fig:dataset_preprocessing}
+\end{figure}
+
+\subsubsection{3. Division of the Dataset}
+
+About 15\% of the speakers in each group are kept only for testing. This gives six test speakers, of whom three are dysarthric (F03 from TORGO, and M09 and M11 from UA-Speech) and three are typical (FC01 from TORGO, and CM09 and CM12 from UA-Speech). The recordings of the remaining speakers are divided into 90\% for training and 10\% for validation.
+
+This division was not sufficient for restoration. The speakers of TORGO read the same sentences several times, and 395 of the 448 validation recordings had the same speaker and sentence as a training recording. The validation results were therefore too optimistic. For the restoration experiments, about 12\% of the sentences were also held out completely. This gives three test groups, which are used throughout Chapter~\ref{chap:output}:
+
+\begin{enumerate}[label=(\alph*)]
+\item Known speakers, new sentences: speakers who were included in training, reading sentences that were not.
+\item F03, new sentences: a speaker and sentences that were both excluded from training. This is closest to a new user of the system.
+\item F03, training sentences: an excluded speaker reading sentences that other speakers read in the training data.
+\end{enumerate}
+
+\subsubsection{4. Labeling and Annotation Strategy}
+
+\begin{itemize}
+
+\item \textbf{Speaker Identity Labels}
+Each utterance has a unique speaker ID obtained from the source dataset. These labels are used to fine-tune the speaker encoder and to evaluate speaker preservation.
+
+\item \textbf{Speech Restoration Labels}
+The transcript of each recording is its label. The recognizer is trained on the dysarthric recordings and their transcripts, so clear recordings of the same speakers, which do not exist, are not needed.
+
+\item \textbf{Emergency Intent Labels}
+The ten emergency classes are Help, Emergency, Pain, Fall, Doctor, Ambulance, Hospital, Danger, Cannot Breathe, and Call Family. A ``none'' class is added for ordinary speech. The emergency clips are generated with YourTTS from 41 short phrases, using the voices of different speakers. Noise is added to some of the training clips. The ``none'' clips are taken from TORGO and UA-Speech.
+
+\end{itemize}
+
+\subsection{Tasks and Outputs}
+
+Table~\ref{tab:activity_classes} summarizes the inputs and outputs of the learning tasks in the system.
+
+\begin{table}[!htbp]
+\centering
+\caption{Learning Tasks in the Project}
+\label{tab:activity_classes}
+\begin{tabularx}{\textwidth}{X X X}
+\toprule
+\textbf{Task} & \textbf{Input} & \textbf{Output} \\
+\midrule
+Speech recognition & 16 kHz recording & Text and confidence \\
+\addlinespace
+Speech synthesis & Text and voice sample & 16 kHz restored speech \\
+\addlinespace
+Speaker verification & Pair of speaker embeddings & Similarity score between $-1$ and 1 \\
+\addlinespace
+Emergency intent detection & Transcript written by Whisper & One of ten emergency classes or ``none'' \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Audio Preprocessing Module}
+\label{sec:preprocessing}
+
+The Audio Preprocessing Module prepares each accepted utterance for feature extraction. Its stages are shown in Figure~\ref{fig:preprocessing}. Two stages are applied to every utterance, and the remaining stages are optional.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/diagrams/preprocessing_pipeline.pdf}
+    \caption{Audio Preprocessing Pipeline}
+    \label{fig:preprocessing}
+\end{figure}
+
+DC offset removal subtracts the mean amplitude of the utterance to eliminate the constant bias introduced by the microphone circuit. Loudness normalization scales the utterance to $-23$ LUFS, so that recordings made at different volumes become comparable. The BS.1770 meter is unreliable for very short signals, so utterances shorter than 0.4 s are scaled by their RMS energy instead.
+
+The optional stages are pre-emphasis, RNNoise, Wiener filtering and a final loudness normalization. RNNoise \cite{valin2018rnnoise} is a neural network that suppresses noise at a sampling rate of 48 kHz. Its output is mixed with the original signal according to its own estimate of speech presence, so that weak speech is not removed completely. The gain of the Wiener filter has a lower limit for the same reason. The final normalization restores the loudness lost in these two stages.
+
+The proposal applied all the stages to every utterance. This was changed after testing, because the optional stages made dysarthric speech harder to recognize, as shown in Table~\ref{tab:preprocessing_results}. RNNoise treated parts of the dysarthric speech as noise. It also returned its output 20 ms late, which produced an echo when it was mixed with the original signal. The delay has been corrected, but the correction alone did not remove the loss. The optional stages can still be enabled for noisy conditions, although RNNoise did not reduce the word error rate in a test with added noise at 10 dB.
+
+\subsection{Feature Extraction Module}
+
+The adopted method needs two sets of features, both computed from the 16 kHz waveform with 80 Mel filterbanks, a window of 25 ms and a hop of 10 ms. They are listed in Table~\ref{tab:features}. The intent classifier takes text as its input and needs no acoustic features. YourTTS computes the features of the voice sample internally.
+
+\begin{table}[!htbp]
+\centering
+\caption{Features Used by the Adopted Method}
+\label{tab:features}
+\begin{tabularx}{\textwidth}{L{4.2cm} L{3.2cm} X}
+\toprule
+\textbf{Feature} & \textbf{Shape} & \textbf{Used by} \\
+\midrule
+Log-Mel spectrogram & [$80 \times 3000$] & Whisper recognizer; the recording is padded to 30 s \\
+\addlinespace
+Log-Mel filterbank features & [$80 \times T$] & ECAPA-TDNN speaker encoder; the mean of each utterance is removed \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Speaker Identity Encoder (ECAPA-TDNN)}
+\label{sec:ecapa}
+
+The Speaker Identity Encoder represents the voice of a user as a 192-dimensional vector. It uses the pretrained ECAPA-TDNN model from SpeechBrain \cite{ravanelli2021speechbrain}. Its structure is shown in Figure~\ref{fig:ecapa}, and its theory is given in Chapter~\ref{chap:theory}. The input is a set of 80-dimensional Mel filterbank features, which is the format required by the pretrained model.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/diagrams/ecapa_encoder.pdf}
+    \caption{Structure and Fine-Tuning of the Speaker Identity Encoder}
+    \label{fig:ecapa}
+\end{figure}
+
+The model was fine-tuned on the training speakers of TORGO and UA-Speech. The first two blocks were frozen, since they represent general properties of sound, and the later layers were updated. The training used the AAM-Softmax loss with a margin of 0.15 and a scale of 30, random segments of 4 seconds, and five epochs. The learning rate was $10^{-5}$ for the pretrained layers and $2 \times 10^{-4}$ for the new classification head. The checkpoint with the lowest validation EER is used in the system.
+
+During enrollment, the embeddings of several recordings are averaged and normalized to form the voiceprint of the user. The voiceprint is the reference for measuring the voice similarity of the restored speech.
+
+\subsection{Speech Restoration}
+\label{sec:restoration}
+
+Speech restoration is the central part of the project. The proposal planned a Conformer model followed by a HiFi-GAN vocoder. These were implemented and tested, but the restored speech was less intelligible than the original, so the recognize-then-resynthesize method was adopted instead.
+
+The adopted method separates the words from the voice, as shown in Figure~\ref{fig:restoration}. Whisper first writes down the words of the recording. YourTTS then speaks the text using a voice sample of about 30 seconds from the same person, and generates the waveform directly. The recording is given to Whisper without preprocessing.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/diagrams/restoration_pipeline.pdf}
+    \caption{Recognize-Then-Resynthesize Restoration}
+    \label{fig:restoration}
+\end{figure}
+
+The English version of Whisper small was fine-tuned on 5,347 dysarthric clips from 20 speakers of TORGO and UA-Speech. Only the encoder was trained, and the resulting weights were averaged in equal parts with the pretrained weights, according to equation~\ref{eq:blend}. This reduces the loss of accuracy for speakers who are not in the training data.
+
+YourTTS speaks any text it receives, so an error of the recognizer would become a clear but wrong sentence. The confidence of the transcript, given by equation~\ref{eq:confidence}, is therefore compared with a cutoff of $-0.35$, which was selected on 70 validation clips. When the confidence is lower, no speech is generated and the user should be asked to repeat the sentence.
+
+\subsection{Intent Classification Engine and Alert System}
+\label{sec:intent}
+
+The Intent Classification Engine identifies emergency phrases. The selected input is the text generated by Whisper, which is already available from the restoration module. The transcript is processed in the following steps:
+
+\begin{enumerate}
+\item \textbf{Input:} The transcript that passed the confidence check is given to the classifier.
+
+\item \textbf{Classification:} The classifier gives the probability of the ten emergency classes and the ``none'' class. The number of classes is small because recordings of emergency phrases are scarce.
+
+\item \textbf{Alert decision:} An alert is raised if the predicted class is an emergency class and its probability is at least 0.85. A lower threshold of 0.70 is used for ``Cannot Breathe'', since missing this phrase could be fatal.
+\end{enumerate}
+
+The text-based classifier is under development. The version trained so far is a two-layer bidirectional LSTM with temporal attention, given by equation~\ref{eq:temporal-attention}, which classifies the audio directly from its cepstral features. The classes and the alert decision are the same in both versions. The thresholds were selected for the audio-based version and must be checked again for text.
+
+The alert module sends push notifications through Firebase Cloud Messaging (FCM) and SMS messages through Twilio to every registered caregiver. The message contains the user, the detected class and its confidence. Each attempt is stored with its status. If the service credentials are not configured, the module works in dry-run mode, in which the alert is processed and stored but no message is sent. The module at present uses the older FCM interface, which Google began to shut down in July 2024 \cite{firebase2024migrate}. It must be updated before push notifications can be delivered.
+
+\section{SYSTEM FLOW DIAGRAM}
+
+Figure~\ref{fig:systemflow} shows the processing of one utterance. The label on each arrow gives the data that one block provides to the next, and arrows without a label carry only the order of the steps. The utterance is discarded if it is too short or contains too little speech, and the user is asked to speak again if the transcript has low confidence. The accepted transcript is used both for synthesis and for intent classification. An alert is sent only when the emergency threshold is reached, while the restored speech is played in every case.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/diagrams/system_flow.pdf}
+    \caption{Flowchart of the System}
+    \label{fig:systemflow}
+\end{figure}
+
+\section{Use Case Diagram}
+
+The use case diagram in Figure~\ref{fig:usecase} shows the system from the user's point of view. The dysarthric user enrolls their voice, registers a caregiver, restores speech and views the history. Emergency detection is included in every restoration, so the user does not have to start it separately. The alert extends the detection, because it is sent only when an emergency is found. The caregiver receives the alert and does not need to operate the system.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/diagrams/use_case.pdf}
+    \caption{Use Case Diagram of the System}
+    \label{fig:usecase}
+\end{figure}
+
+\section{Data Flow Diagram}
+
+\subsection{Data Flow Diagram Level 0 (DFD Level 0)}
+
+The context diagram in Figure~\ref{fig:dfd0} shows the system as a single process between two external entities. The dysarthric user provides speech and receives the enhanced speech. The caregiver receives an alert when an emergency is detected.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/diagrams/dfd_level0.pdf}
+    \caption{Data Flow Diagram Level 0 of the System}
+    \label{fig:dfd0}
+\end{figure}
+
+\subsection{Data Flow Diagram Level 1 (DFD Level 1)}
+
+Figure~\ref{fig:dfd1} divides the system into six processes and shows the data stores they use. The speaker embedding is read from the cache or the database and is computed only if it is not available. The alert process reads the contact details of the caregivers and stores the result of each alert, and the last process stores the intent and the processing time of the session. The store of voice samples is drawn with a dashed line because it does not exist yet. The backend stores only the embedding, whereas YourTTS needs a recording of the user's voice.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.88\textwidth]{figures/diagrams/dfd_level1.pdf}
+    \caption{Data Flow Diagram Level 1 of the System}
+    \label{fig:dfd1}
+\end{figure}
+
+\section{Evaluation Method}
+\label{sec:evaluation}
+
+The measures defined in Section~\ref{sec:measures} are computed by a common evaluation framework. The following rules are applied to keep the comparisons fair:
+
+\begin{enumerate}[label=(\alph*)]
+\item The intelligibility of the original and the restored recordings is measured by the same recognizer, the pretrained Whisper small model for English. The fine-tuned recognizer is never used as the judge. The errors of each recording are limited to its number of reference words, so that no recording can contribute more than 100\%.
+\item Restoration is tested on sentences of at least four words. Single words are recognized poorly even in clear speech, so they do not give a reliable comparison.
+\item The voiceprint used for measuring similarity is built from recordings that are not used in training, as voice samples, or as test clips.
+\item Where a 95\% range is given, it was obtained by repeatedly resampling the test clips.
+\end{enumerate}

@@ -1,0 +1,568 @@
+\chapter{RELATED THEORY}
+\label{chap:theory}
+
+% This chapter presents the theoretical foundations underlying the DysarthriaClear
+% system. The concepts are organised from the signal level upward: acoustic signal
+% processing, spectral feature representation, speaker identity modeling, sequence
+% modeling for speech restoration, neural waveform synthesis, and intent
+% classification. Each section describes the general principles of the concept before
+% connecting it to its role in the pipeline.
+
+\section{Acoustic Signal Processing}
+
+\subsection{Pulse Code Modulation and Sampling Theory}
+
+Speech captured by a microphone is a continuous-time, continuous-amplitude
+pressure waveform. To process it digitally, the waveform must be converted into
+a discrete sequence of numerical values through sampling and quantization, a
+process standardized as Pulse Code Modulation (PCM). The theoretical basis for
+this conversion is the Nyquist--Shannon sampling theorem, which states that a
+band-limited signal with maximum frequency $f_{\max}$ can be perfectly
+reconstructed from samples taken at a rate $f_s \geq 2f_{\max}$. Because the
+energy of human speech is concentrated below 8\,kHz, a sampling rate of
+16\,kHz satisfies this criterion and is the standard adopted by
+dysarthric speech corpora including TORGO \cite{rudzicz2012torgo} and UA-Speech
+\cite{kim2008ua}.
+
+Quantization maps each sample amplitude to one of $2^{B}$ discrete levels,
+where $B$ is the bit depth. At $B = 16$, the signal-to-quantization-noise
+ratio is approximately $98$\,dB, which is sufficient for capturing the full
+dynamic range of speech without perceptible distortion. The resulting PCM
+stream forms the entry point of every subsequent processing stage.
+
+\subsection{Voice Activity Detection}
+
+Continuous audio streams contain a mixture of speech and non-speech segments.
+Voice Activity Detection (VAD) is the binary classification task of labeling
+each short temporal frame as either speech or silence. The problem is
+non-trivial because dysarthric speakers exhibit irregular pausing, reduced
+loudness, and atypical spectral profiles that cause energy-threshold detectors
+to produce false negatives.
+
+Frame-level VAD methods typically compute a set of acoustic features per
+frame, most commonly short-time energy, zero-crossing rate, and spectral
+flatness, and apply a decision rule to each. WebRTC VAD applies a Gaussian Mixture
+Model (GMM) over these features and accepts frames of 10, 20 or 30\,ms. A more
+aggressive mode reduces false positives but discards more soft speech.
+
+\subsection{Pre-emphasis and Spectral Balancing}
+
+The spectral envelope of speech is not flat: low-frequency components
+associated with the glottal source carry substantially more energy than the
+high-frequency fricative and stop consonant bursts that encode phonetic
+distinctions. Pre-emphasis is a first-order high-pass filtering operation that
+partially compensates for this imbalance. The filter is described by the
+transfer function in equation~\ref{eq:pre-emphasis} 
+
+\begin{equation}
+    H(z) = 1 - \alpha z^{-1}, \quad \alpha \approx 0.97,
+    \label{eq:pre-emphasis}
+\end{equation}
+
+\noindent which attenuates the DC component and the low-frequency slope of the
+spectrum while leaving high-frequency content unaffected. The practical effect
+is that fricative consonants such as /s/ and /f/ become more
+prominent relative to voiced vowels, which improves the numerical conditioning
+of feature extraction algorithms that assume a roughly uniform spectral
+distribution.
+
+\subsection{Noise Suppression: Wiener Filtering}
+
+Wiener filtering is a classical minimum mean-square-error (MMSE) approach to
+separating a signal of interest from additive noise when statistical knowledge
+of both processes is available. Given the power spectral density of clean
+speech $S_{ss}(f)$ and noise $S_{nn}(f)$, the optimal Wiener gain function is given by equation~\ref{eq:wiener}
+
+\begin{equation}
+    G(f) = \frac{\text{SNR}(f)}{1 + \text{SNR}(f)},
+    \quad \text{where} \quad \text{SNR}(f) = \frac{S_{ss}(f)}{S_{nn}(f)}.
+    \label{eq:wiener}
+\end{equation}
+
+At frequency bins where the speech signal dominates ($\text{SNR}(f) \gg 1$),
+$G(f) \to 1$ and the signal passes through unaltered. At bins dominated by
+noise ($\text{SNR}(f) \ll 1$), $G(f) \to 0$ and the output is suppressed.
+Because the true spectral densities are unknown in practice, they are
+estimated from short-time frames using recursive averaging. The filter can
+also attenuate weak speech when it is mistaken for noise.
+
+\subsection{Noise Suppression: RNNoise}
+
+RNNoise \cite{valin2018rnnoise} combines classical signal processing with a small
+recurrent neural network. The spectrum is divided into bands that follow the
+resolution of human hearing, and the network estimates a gain between zero and one
+for each band. Bands that contain mainly noise receive a low gain. The network also
+estimates the probability that the frame contains speech. Since the model learns the
+difference between speech and noise from examples, speech that differs strongly from
+those examples can be suppressed together with the noise.
+
+\subsection{Loudness Normalization}
+
+Recordings made with different devices and at different distances vary in level.
+Peak or energy normalization does not correspond closely to perceived loudness. The
+ITU-R BS.1770 method therefore applies a filter that approximates the sensitivity of
+hearing, measures the energy in short blocks, and ignores the silent blocks. The
+result is expressed in Loudness Units Full Scale (LUFS). A recording with a measured
+loudness $L$ is brought to the target loudness $L_t$ by the gain given in
+equation~\ref{eq:loudness}
+
+\begin{equation}
+    g = 10^{(L_t - L)/20}.
+    \label{eq:loudness}
+\end{equation}
+
+The gain is constant for the whole utterance, so the relative level of the sounds
+within the utterance is not changed.
+
+\section{Spectral Feature Representations}
+
+\subsection{Short-Time Fourier Transform}
+
+Speech is a quasi-stationary process: its statistical properties remain
+approximately constant over windows of 20--30\,ms but change substantially
+over longer durations due to the movement of the articulators. The Short-Time
+Fourier Transform (STFT) exploits this property by applying the Discrete
+Fourier Transform (DFT) to overlapping short segments of the signal rather
+than to the entire recording. For a signal $x[n]$, the STFT is mathematically defined in equation~\ref{eq:stft}
+
+\begin{equation}
+    X[m, k] = \sum_{n=0}^{N-1} x[n + mH] \, w[n] \, e^{-j2\pi kn/N},
+    \label{eq:stft}
+\end{equation}
+
+\noindent where $w[n]$ is an analysis window (commonly the Hann window), $N$
+is the FFT size, $H$ is the hop length, $m$ is the frame index, and $k$ is
+the frequency bin index. The magnitude squared $|X[m,k]|^2$ constitutes the
+power spectrogram, a two-dimensional time--frequency representation that
+exposes the evolution of spectral energy across time.
+
+\subsection{Mel Filterbanks and Log-Mel Spectrograms}
+
+The linear frequency axis of the STFT does not align with the perceptual
+sensitivity of the human auditory system, which resolves frequency
+differences more precisely at low frequencies than at high frequencies. The
+Mel scale is an empirically derived psychoacoustic scale that approximates
+this non-linear sensitivity. The Mel frequency corresponding to a linear
+frequency $f$ (in Hz) is given by equation~\ref{eq:mel}
+
+\begin{equation}
+    m = 2595 \log_{10}\!\left(1 + \frac{f}{700}\right).
+    \label{eq:mel}
+\end{equation}
+
+A Mel filterbank consists of $M$ overlapping triangular bandpass filters
+spaced uniformly on the Mel scale. Multiplying the power spectrogram by this
+filterbank matrix and taking the logarithm produces the Log-Mel spectrogram,
+a compact representation of shape $[M \times T]$. The logarithm serves two
+purposes: it compresses the dynamic range of spectral energies, which span
+several orders of magnitude, into a range more amenable to gradient-based
+optimization; and it converts the multiplicative effect of the vocal tract
+filter into an additive offset, partially decoupling the source and filter
+contributions. Log-Mel spectrograms with $M = 80$ filterbanks are the
+standard input representation for modern neural speech models, including
+Whisper \cite{radford2023whisper} and ECAPA-TDNN \cite{desplanques2020ecapa}.
+
+\section{Speaker Identity Modeling}
+
+\subsection{The Speaker Verification Problem}
+
+Speaker verification is the task of determining whether two speech utterances
+originate from the same person. The standard approach is to train a neural
+network to map variable-length utterances to fixed-dimensional vectors, called
+speaker embeddings, such that embeddings from the same speaker are close under
+a cosine or Euclidean distance metric and embeddings from different speakers
+are far apart. Formally, given a scoring function $s(\mathbf{e}_1,
+\mathbf{e}_2) = \cos(\mathbf{e}_1, \mathbf{e}_2)$, the system accepts a
+claimed identity if $s > \tau$ for some threshold $\tau$ and rejects it
+otherwise.
+
+\subsection{Time Delay Neural Networks and x-vectors}
+
+Time Delay Neural Networks (TDNNs) were originally developed for acoustic
+modeling in automatic speech recognition and were later adapted for speaker
+verification. A TDNN layer at context offset $d$ computes an affine
+transformation of the activations from frame $t-d$ to $t+d$, thereby
+capturing temporal context without the sequential dependencies that make
+recurrent networks slow to train. Stacking multiple TDNN layers with
+increasing context offsets allows the network to accumulate information over
+progressively longer time spans. The x-vector system of Snyder et al.\ \cite{snyder2018xvectors} is a
+prominent example: frame-level TDNN features are aggregated by a statistics
+pooling layer that computes the mean and standard deviation of activations
+across all frames, and these statistics are projected to produce a single
+fixed-length utterance embedding.
+
+\subsection{Channel Attention and the ECAPA-TDNN Architecture}
+
+\begin{figure}[!htb]
+        \centering
+            \includegraphics[width=0.5\textwidth, center]{Graphics/TDNN.png}
+            \caption[ECAPA-TDNN Architecture]{ECAPA-TDNN Architecture \cite{desplanques2020ecapa}}
+            \label{fig:desplanques2020ecapa}
+            \end{figure}
+
+
+The ECAPA-TDNN (Emphasized Channel Attention, Propagation and Aggregation in
+TDNN) architecture \cite{desplanques2020ecapa}, shown in Figure~\ref{fig:desplanques2020ecapa}, extends the basic x-vector framework
+with three principal enhancements that improve the quality of the learned
+speaker embedding. First, Squeeze-and-Excitation Residual blocks (SE-Res2Blocks)
+replace the standard TDNN layers. Within each block, a Res2Net module captures
+multi-scale temporal context by processing the input through parallel branches
+with different dilated convolution rates, and a Squeeze-and-Excitation (SE)
+sub-module learns channel-wise attention weights by computing a global
+descriptor from the channel activations and applying a sigmoid-gated rescaling
+to emphasize informative channels and suppress irrelevant ones.
+
+Second, the multi-layer feature aggregation mechanism propagates a channel-wise
+summary of all preceding layers into each subsequent layer, allowing the network
+to selectively reuse low-level spectral features at higher levels. Third,
+Attentive Statistics Pooling replaces the mean-only pooling of earlier systems
+by computing a frame-level attention score $e_t$ for each time step and
+weighting the pooled mean and standard deviation accordingly as shown by equation~\ref{eq:attentive-pool}
+
+\begin{equation}
+    \mathbf{\mu} = \sum_t \alpha_t \mathbf{h}_t, \qquad
+    \boldsymbol{\sigma} = \sqrt{\sum_t \alpha_t \mathbf{h}_t^2 -
+    \mathbf{\mu}^2},
+    \label{eq:attentive-pool}
+\end{equation}
+
+\noindent where $\alpha_t$ are softmax-normalized attention weights and
+$\mathbf{h}_t$ are frame-level hidden states. The concatenated vector
+$[\mathbf{\mu}; \boldsymbol{\sigma}]$ is projected to a 192-dimensional
+embedding and L2-normalized onto a unit hypersphere, ensuring that cosine
+similarity is a well-defined and bounded similarity measure.
+
+\subsection{Additive Angular Margin Softmax Loss}
+
+The speaker encoder is trained as a classifier of the training speakers. With an
+ordinary softmax loss, the embeddings of different speakers need only be separable.
+The Additive Angular Margin (AAM) softmax loss \cite{deng2019arcface} makes the task
+harder by adding a margin $m$ to the angle between an embedding and the center of its
+own class, as given by equation~\ref{eq:aam}
+
+\begin{equation}
+    \mathcal{L}_{\text{AAM}} = -\log
+    \frac{e^{s \cos(\theta_{y} + m)}}
+    {e^{s \cos(\theta_{y} + m)} + \sum_{j \neq y} e^{s \cos \theta_j}},
+    \label{eq:aam}
+\end{equation}
+
+\noindent where $\theta_j$ is the angle between the embedding and the center of class $j$, $y$ is the
+correct speaker, and $s$ is a scale factor. The margin forces recordings of the same speaker
+closer together and different speakers further apart. This property is needed for
+verification, in which the speakers are not known during training.
+
+\subsection{Transfer Learning for Speaker Representation}
+
+Training a speaker encoder requires a corpus with a very large number of
+distinct speakers so that the model generalizes to unseen identities.
+Jia et al.\ \cite{jia2018transfer} demonstrated that an embedding model
+pre-trained on a speaker verification task
+can be transferred directly to a multi-speaker text-to-speech
+system, where it conditions the synthesis model on the target speaker's
+identity without any fine-tuning on the synthesis corpus. A general
+representation can therefore be learned from a large corpus, such as the thousands of
+speakers in the VoxCeleb datasets \cite{chung2018voxceleb2}, and then adapted to a
+smaller group of speakers by fine-tuning.
+
+\section{Sequence-to-Sequence Modeling for Speech}
+
+\subsection{Encoder-Decoder Architecture}
+
+The sequence-to-sequence (seq2seq) framework maps an input sequence to an output
+sequence of potentially different length. An encoder network summarizes the input into a
+contextual representation, and a decoder network produces the output one element at a
+time, conditioning each element on the encoder representation and on the elements
+already generated. The alignment between the two sequences is learned through attention
+and does not have to be specified in advance.
+
+\subsection{Self-Attention and the Transformer}
+
+The Transformer architecture, introduced by Vaswani et al.\ \cite{vaswani2017attention}, replaced recurrence with a self-attention mechanism that computes dependencies between all pairs of positions in the sequence in parallel. Given a query matrix $\mathbf{Q}$, a key matrix
+$\mathbf{K}$, and a value matrix $\mathbf{V}$ derived from the input by
+learned linear projections, scaled dot-product attention is given by equation~\ref{eq:attention}
+
+\begin{equation}
+    \text{Attention}(\mathbf{Q}, \mathbf{K}, \mathbf{V})
+    = \text{softmax}\!\left(\frac{\mathbf{Q}\mathbf{K}^\top}{\sqrt{d_k}}\right)
+    \mathbf{V},
+    \label{eq:attention}
+\end{equation}
+
+\noindent where $d_k$ is the dimensionality of the key vectors and the
+$1/\sqrt{d_k}$ scaling prevents the dot products from growing into regions
+where the softmax gradient vanishes. Multi-Head Attention applies $h$
+independent attention heads in parallel, each learning to attend to a
+different type of relational pattern, and concatenates their outputs. The
+Transformer processes all time steps simultaneously, which enables
+parallelization during training and allows the model to capture long-range
+dependencies that are difficult for recurrent networks to learn in long
+sequences.
+
+\subsection{The Conformer Architecture}
+
+The Transformer captures global context well but models local acoustic patterns, such as
+the transitions between phonemes, less efficiently. The Conformer \cite{gulati2020conformer}
+addresses this limitation by combining self-attention with convolution. Each block, shown
+in Figure~\ref{fig:gulati2020conformer}, applies a half-step feed-forward module, a
+multi-head self-attention module, a depthwise separable convolution module and a second
+half-step feed-forward module in sequence, each with a residual connection. The convolution
+operates over a short window and captures detail at the scale of individual phonemes, while
+the attention captures the structure of the whole utterance.
+
+\begin{figure}[!htb]
+        \centering
+            \includegraphics[width=0.7\textwidth, center]{Graphics/Conformer.png}
+            \caption[Conformer Architecture]{Conformer Architecture \cite{gulati2020conformer}}
+            \label{fig:gulati2020conformer}
+            \end{figure}
+
+\section{Automatic Speech Recognition}
+\label{sec:asr_theory}
+
+\subsection{The Whisper Model}
+
+Automatic Speech Recognition (ASR) converts a speech signal into text. Whisper
+\cite{radford2023whisper} is an encoder-decoder Transformer trained on a very large
+collection of transcribed audio. The input is resampled to 16\,kHz, padded or cut to
+30 seconds, and converted into a Log-Mel spectrogram. The encoder turns the
+spectrogram into a sequence of acoustic representations, and the decoder writes
+the transcript one token at a time, using the encoder output and the tokens
+already written. The decoder therefore also behaves as a language model, which
+helps it to choose a likely sentence when the sound is unclear. The same
+property is a risk: when the speech is very unclear, the model can write a fluent
+sentence that was not spoken.
+
+The structure of the model is shown in Figure~\ref{fig:whisper}. The small version has 12 encoder blocks and 12 decoder blocks. The
+decoder reads the output of the encoder through cross-attention, which is described by
+equation~\ref{eq:attention} with the queries taken from the decoder and the keys and values
+taken from the encoder. The division into two parts allows the sounds and the language to be
+trained separately.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/diagrams/whisper_architecture.pdf}
+    \caption[Structure of the Whisper Model]{Structure of the Whisper Model, Based on \cite{radford2023whisper}}
+    \label{fig:whisper}
+\end{figure}
+
+\subsection{Transcription Confidence}
+
+The probability that the decoder assigns to each token shows how certain the model
+is. The mean log-probability over the $n$ tokens written, given by
+equation~\ref{eq:confidence}, can be used as the confidence of a transcript
+
+\begin{equation}
+    c = \frac{1}{n} \sum_{i=1}^{n} \log p(y_i \mid y_{1}, \ldots, y_{i-1}, \mathbf{X}),
+    \label{eq:confidence}
+\end{equation}
+
+\noindent where $y_i$ is the $i$-th token and $\mathbf{X}$ is the encoder output.
+A value of zero means complete certainty, and more negative values mean less
+certainty. A transcript is rejected when $c$ is below a cutoff.
+
+\subsection{Fine-Tuning and Weight Averaging}
+
+Fine-tuning a pretrained recognizer on a small dataset can cause it to memorize the
+training sentences or to lose accuracy on speech that differs from the training data.
+Two measures reduce this risk. First, only the encoder is updated and the decoder is
+frozen, so that the model adapts to the sounds without memorizing the sentences.
+Second, the fine-tuned weights $\boldsymbol{\theta}_{f}$ are averaged with the pretrained weights
+$\boldsymbol{\theta}_{p}$ \cite{wortsman2022robust}, as given by equation~\ref{eq:blend}
+
+\begin{equation}
+    \boldsymbol{\theta} = (1 - \lambda)\,\boldsymbol{\theta}_{p} + \lambda\,\boldsymbol{\theta}_{f},
+    \label{eq:blend}
+\end{equation}
+
+\noindent where $\lambda$ is the share of the fine-tuned model.
+
+\section{Speech Synthesis and Voice Conversion}
+
+\subsection{The Parallel Data Problem in Dysarthric Speech}
+
+Supervised training of a speech restoration model requires pairs of degraded
+input speech and the corresponding clean target speech from the same speaker
+uttering the same content. Such parallel corpora do not exist in the
+dysarthric speech domain: it is not possible to record a speaker both with
+and without dysarthria. This data scarcity problem fundamentally limits the
+direct application of supervised learning methods. The TORGO \cite{rudzicz2012torgo}
+and UA-Speech \cite{kim2008ua} databases contain annotated dysarthric
+recordings but do not include clean counterparts from the same individuals.
+
+\subsection{Variational Autoencoders and Conditional Generation}
+
+A Variational Autoencoder (VAE) is a generative model that learns to encode
+observed data $\mathbf{x}$ into a distribution over a latent space
+$\mathbf{z}$ and then reconstruct $\mathbf{x}$ from samples of that
+distribution. It is trained by maximizing the Evidence Lower Bound (ELBO), given in equation~\ref{eq:elbo}
+
+\begin{equation}
+    \mathcal{L}_{\text{ELBO}} = \mathbb{E}_{q(\mathbf{z}|\mathbf{x})}
+    [\log p(\mathbf{x}|\mathbf{z})]
+    - D_{\mathrm{KL}}(q(\mathbf{z}|\mathbf{x}) \,\|\, p(\mathbf{z})).
+    \label{eq:elbo}
+\end{equation}
+
+The first term rewards accurate reconstruction, and the second keeps the latent
+distribution close to a simple prior. A conditional VAE also receives an external
+variable, such as a speaker embedding, which controls the characteristics of the
+generated sample.
+
+\subsection{End-to-End Text-to-Speech with VITS}
+
+VITS (Variational Inference with adversarial learning for end-to-end
+Text-to-Speech) \cite{kim2021vits} is a conditional VAE that directly generates
+raw waveforms from phoneme sequences in a single forward pass, bypassing the
+two-stage pipeline of earlier TTS systems that first predict a spectrogram
+and then apply a vocoder. VITS incorporates a normalizing flow module to
+transform the latent distribution and an adversarial discriminator to improve
+perceptual quality. When conditioned on a speaker embedding, VITS generates
+speech that carries both the linguistic content of the transcript and the
+vocal identity encoded in the embedding.
+
+\subsection{Zero-Shot Voice Imitation with YourTTS}
+
+A standard multi-speaker model can speak only in the voices included in its training.
+YourTTS \cite{casanova2022yourtts} extends VITS to new voices. This ability is called zero-shot,
+because the model is not trained on the new speaker. Its operation during
+synthesis is shown in Figure~\ref{fig:yourtts}. A separately trained speaker encoder converts a voice sample into
+an embedding. The text encoder converts the characters of the sentence into a sequence of hidden
+representations, and the duration predictor decides how long each of them lasts. The normalizing flow
+and the decoder then produce the waveform. The speaker embedding conditions the
+duration, the flow and the decoder, so both the timing and the timbre follow the
+voice sample.
+
+\begin{figure}[!htb]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/diagrams/yourtts_architecture.pdf}
+    \caption[Synthesis with YourTTS]{Synthesis with YourTTS, Based on \cite{casanova2022yourtts}}
+    \label{fig:yourtts}
+\end{figure}
+
+The decoder follows the HiFi-GAN generator described in Section~\ref{sec:hifigan_theory}, so
+no separate vocoder is needed. The output depends only on the text and the voice sample. The rhythm and
+emotion of an original utterance are therefore not transferred.
+
+\subsection{Voice Conversion with FreeVC}
+
+Voice conversion changes the voice of a recording and keeps its words and timing. FreeVC
+\cite{li2023freevc} uses the structure of VITS but does not need a transcript. The content of the
+source recording is taken from the features of a self-supervised speech model. These features are
+passed through a narrow layer, called a bottleneck, which removes much of the information about the source
+speaker. The speech is then generated from the remaining content and the embedding of the target speaker.
+
+Unlike speech generated from text, the converted recording keeps the duration of the source.
+
+\section{Neural Waveform Synthesis}
+
+\subsection{Generative Adversarial Networks}
+
+A Generative Adversarial Network (GAN) consists of a generator $G$ that
+maps a noise vector and optional conditioning information to a synthetic
+output, and a discriminator $D$ that attempts to distinguish real samples
+from generated ones. The two networks are trained jointly in a minimax game as in equation~\ref{eq:gan}
+
+\begin{equation}
+    \min_G \max_D \; \mathbb{E}_{\mathbf{x} \sim p_{\text{data}}}
+    [\log D(\mathbf{x})]
+    + \mathbb{E}_{\mathbf{z} \sim p(\mathbf{z})}
+    [\log(1 - D(G(\mathbf{z})))].
+    \label{eq:gan}
+\end{equation}
+
+In practice, the generator is also trained with additional reconstruction
+losses so that the output matches the conditioning spectrogram in addition to
+fooling the discriminator. The adversarial objective encourages the generator
+to produce outputs that are perceptually indistinguishable from real speech,
+which purely regression-based approaches tend to fail at because they minimize
+average spectral distance and produce over-smoothed, muffled waveforms.
+
+\subsection{HiFi-GAN: Multi-Scale and Multi-Period Discrimination}
+\label{sec:hifigan_theory}
+
+HiFi-GAN \cite{kong2020hifigan} is a GAN-based vocoder, a model that converts a
+spectrogram into a waveform. Its generator upsamples the input through a series of transposed
+convolutions, each followed by a Multi-Receptive Field Fusion (MRF) module that captures
+patterns of different lengths. Two groups of discriminators are used in training. The
+Multi-Scale Discriminator (MSD) examines the waveform at several sampling rates, and the
+Multi-Period Discriminator (MPD) examines samples at several fixed intervals. Together they
+guide the generator towards natural pitch and harmonic structure.
+
+\section{Intent Classification}
+
+\subsection{Temporal Attention Pooling}
+
+Not all parts of an utterance contribute equally to the intent it expresses.
+A classifier receives a sequence of representations $\mathbf{h}_t$, one for each
+element of the input, and attention pooling combines them into one vector. The weight of
+each element reflects its relevance to the decision, as given by equation~\ref{eq:temporal-attention}
+
+\begin{equation}
+    \mathbf{u} = \sum_{t=1}^{T} \alpha_t \mathbf{h}_t, \quad
+    \alpha_t = \frac{\exp\left(\mathbf{v}^\top \tanh(\mathbf{h}_t)\right)}
+    {\sum_{t'} \exp\left(\mathbf{v}^\top \tanh(\mathbf{h}_{t'})\right)},
+    \label{eq:temporal-attention}
+\end{equation}
+
+\noindent where $\mathbf{v}$ is a learned context vector. The pooled
+representation $\mathbf{u}$ is then passed to a softmax classification head.
+
+\subsection{Narrow-Scope Intent Classification}
+
+A classifier with a small, well-defined set of classes needs less training
+data than a large-vocabulary system. It must also
+handle inputs that belong to none of its classes. Larson et al.\ \cite{larson2019intent}
+introduced a dataset for evaluating classifiers on such out-of-scope inputs.
+A common solution is to add a separate class for them. The softmax output provides a
+confidence score for each class, and thresholds on these scores control the balance
+between missed detections and false alarms.
+
+\section{Evaluation Measures}
+\label{sec:measures}
+
+\subsection{Word Error Rate}
+
+The Word Error Rate (WER) compares a transcript with the reference text. It is
+computed from the numbers of substituted words $S$, deleted words $D$ and
+inserted words $I$, and the number of words $N$ in the reference, as given by
+equation~\ref{eq:wer}
+
+\begin{equation}
+    \text{WER} = \frac{S + D + I}{N}.
+    \label{eq:wer}
+\end{equation}
+
+A lower value indicates more intelligible speech.
+
+\subsection{Equal Error Rate}
+
+A speaker verification system can accept a wrong speaker or reject the correct
+one. Raising the decision threshold reduces the first error and increases the second.
+The Equal Error Rate (EER) is the value at the threshold where the two rates are
+equal. The Area Under the Curve (AUC) summarizes the performance over all
+thresholds.
+
+\subsection{Speaker Embedding Cosine Similarity}
+
+The Speaker Embedding Cosine Similarity (SECS) measures how closely two
+recordings resemble each other in voice. For embeddings $\mathbf{e}_a$ and
+$\mathbf{e}_b$ it is given by equation~\ref{eq:secs}
+
+\begin{equation}
+    \text{SECS} = \frac{\mathbf{e}_a \cdot \mathbf{e}_b}
+    {\lVert \mathbf{e}_a \rVert \, \lVert \mathbf{e}_b \rVert}.
+    \label{eq:secs}
+\end{equation}
+
+The value depends on the speaker encoder used. It should therefore be compared
+with the value obtained from two real recordings of the same speaker, and not
+only with an absolute target.
+
+\subsection{Signal Quality Measures}
+
+The Mel-Cepstral Distortion (MCD) measures the spectral distance between two
+recordings after aligning them in time, and a lower value is better. The Perceptual
+Evaluation of Speech Quality (PESQ) estimates the quality of a processed signal
+relative to a clean reference. The Mean Opinion Score (MOS) is the average rating
+given by human listeners. It can only be obtained by a listening test.
